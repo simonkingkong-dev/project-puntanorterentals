@@ -220,6 +220,8 @@ export default function PropertyBody(props: PropertyBodyProps) {
   const [bookingGuests, setBookingGuests] = useState(() =>
     getInitialBookingGuests(property.maxGuests, property.includedGuests, initialGuests)
   );
+  /** Menores incluidos en `bookingGuests` (el total, con el que se calcula el precio). */
+  const [bookingChildren, setBookingChildren] = useState(0);
   const [activeTab, setActiveTab] = useState("overview");
   useEffect(() => {
     setSelectedDates(
@@ -230,6 +232,7 @@ export default function PropertyBody(props: PropertyBodyProps) {
       })
     );
     setBookingGuests(getInitialBookingGuests(property.maxGuests, property.includedGuests, initialGuests));
+    setBookingChildren(0);
   }, [
     property.id,
     property.maxGuests,
@@ -464,6 +467,8 @@ export default function PropertyBody(props: PropertyBodyProps) {
               selectedDates={selectedDates}
               bookingGuests={bookingGuests}
               onBookingGuestsChange={setBookingGuests}
+              bookingChildren={bookingChildren}
+              onBookingChildrenChange={setBookingChildren}
               currency={currency}
               pricePerNightDisplay={pricePerNightDisplay}
               usdMxnRate={props.usdMxnRate}
@@ -494,6 +499,8 @@ export default function PropertyBody(props: PropertyBodyProps) {
               selectedDates={selectedDates}
               bookingGuests={bookingGuests}
               onBookingGuestsChange={setBookingGuests}
+              bookingChildren={bookingChildren}
+              onBookingChildrenChange={setBookingChildren}
               currency={currency}
               pricePerNightDisplay={pricePerNightDisplay}
               usdMxnRate={props.usdMxnRate}

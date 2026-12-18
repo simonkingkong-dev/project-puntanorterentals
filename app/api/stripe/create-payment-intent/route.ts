@@ -169,7 +169,7 @@ async function validateChargeable(
   return { ok: true, data };
 }
 
-/** Concepto, huésped y teléfono para el panel de Stripe. Nunca bloquea el cobro. */
+/** Concepto y datos del huésped para el panel de Stripe. Nunca bloquea el cobro. */
 async function paymentNotesFor(data: FirebaseFirestore.DocumentData, isModification: boolean) {
   try {
     const pending = isModification ? data.pendingModification : undefined;
@@ -178,6 +178,7 @@ async function paymentNotesFor(data: FirebaseFirestore.DocumentData, isModificat
       propertyTitle: prop.data()?.title,
       guestName: data.guestName,
       guestPhone: data.guestPhone,
+      guestEmail: data.guestEmail,
       checkIn: toDateSafe(pending?.newCheckIn ?? data.checkIn),
       checkOut: toDateSafe(pending?.newCheckOut ?? data.checkOut),
       isModification,

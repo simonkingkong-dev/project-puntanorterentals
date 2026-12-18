@@ -13,6 +13,7 @@ export type CartItem = {
   reservationId?: string;
   /** Solo para borrador (sin reservationId) */
   guests?: number;
+  children?: number;
   guestName?: string;
   guestEmail?: string;
   guestPhone?: string;

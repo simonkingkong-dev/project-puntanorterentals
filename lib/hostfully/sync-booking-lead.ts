@@ -7,6 +7,7 @@ import { createHostfullyBookingLead, extractLeadUid, registerHostfullyLeadPaymen
 import { placeHostfullyHold, releaseHostfullyHold } from '@/lib/hostfully/holds';
 import { adminDb } from '@/lib/firebase-admin';
 import { buildHostfullyQuoteOverrides } from '@/lib/hostfully/quote-overrides';
+import { buildHostfullyGuestInformation } from '@/lib/hostfully/guest-information';
 import { DEFAULT_CHECK_IN_HOUR, DEFAULT_CHECK_OUT_HOUR } from '@/lib/booking-policy';
 
 function isHostfullyDebugEnabled(): boolean {
@@ -25,6 +26,8 @@ export interface SyncBookingToHostfullyParams {
   /** Total cobrado en el sitio, siempre en USD (Hostfully opera en USD). Se envía como quoteOverrides.totalPrice. */
   totalAmountUsd?: number;
   guests?: number;
+  /** Menores (3 a 17 años) incluidos en `guests`. */
+  children?: number;
   /** Idioma del huésped al reservar; se exporta como guestInformation.preferredLocale para que los mensajes de Hostfully lleguen en su idioma. */
   locale?: 'es' | 'en';
   /** Lo realmente cobrado por Stripe (puede ser MXN/EUR); se deja en la nota para poder conciliar. */
@@ -36,6 +39,32 @@ export interface SyncBookingToHostfullyParams {
 export type SyncBookingResult =
   | { synced: true; leadUid?: string }
   | { synced: false; error: unknown };
+
+/**
+ * Si Hostfully rechaza la reserva por un dato mal formado (400), se reintenta solo con lo
+ * indispensable del huésped y lo omitido queda en la nota: vale más una reserva con menos datos
+ * que una estancia pagada que no existe en el calendario.
+ */
+async function createLeadWithFallback(
+  payload: Record<string, unknown>,
+  params: SyncBookingToHostfullyParams
+): Promise<Record<string, unknown>> {
+  try {
+    return await createHostfullyBookingLead(payload);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!/Hostfully API error 400/.test(msg)) throw e;
+    console.error('[Hostfully] Reserva rechazada por formato; se reintenta con datos mínimos:', msg);
+    const full = payload.guestInformation as Record<string, unknown>;
+    const { firstName, lastName, email } = full;
+    const omitted = ` REVISAR datos del huésped (Hostfully rechazó el formato): tel ${params.guestPhone || '—'}, huéspedes ${params.guests ?? '—'}, menores ${params.children ?? 0}, idioma ${params.locale ?? '—'}.`;
+    return createHostfullyBookingLead({
+      ...payload,
+      guestInformation: { firstName, lastName, email },
+      notes: `${payload.notes ?? ''}${omitted}`.trim(),
+    });
+  }
+}
 
 /**
  * Si HOSTFULLY_ENABLE_WRITES está activo y la propiedad tiene hostfullyPropertyId,
@@ -64,37 +93,7 @@ export async function trySyncBookingToHostfully(
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
         d.getDate()
       ).padStart(2, '0')}`;
-    const normalizedName = (params.guestName ?? '').trim();
-    const firstName =
-      (params.guestFirstName ?? '').trim() ||
-      normalizedName.split(/\s+/).filter(Boolean)[0] ||
-      'Guest';
-    const lastName =
-      (params.guestLastName ?? '').trim() ||
-      normalizedName
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(1)
-        .join(' ') ||
-      'Punta Norte';
-    const guestPhone = (params.guestPhone ?? '').trim();
-    const guestInformation: Record<string, unknown> = {
-      firstName,
-      lastName,
-      email: params.guestEmail,
-      fullName: normalizedName || `${firstName} ${lastName}`,
-    };
-    if (guestPhone) {
-      guestInformation.phoneNumber = guestPhone;
-    }
-    const guests = Number(params.guests);
-    if (Number.isFinite(guests) && guests > 0) {
-      guestInformation.adultCount = guests;
-    }
-    if (params.locale === 'es' || params.locale === 'en') {
-      // Texto ("es"), no objeto: Hostfully rechaza la reserva entera con 400 "Invalid locale format".
-      guestInformation.preferredLocale = params.locale;
-    }
+    const guestInformation = buildHostfullyGuestInformation(params);
 
     const payload: Record<string, unknown> = {
       type: 'BOOKING',
@@ -105,7 +104,8 @@ export async function trySyncBookingToHostfully(
       checkInLocalDateTime: `${toDateStr(params.checkIn)}T${DEFAULT_CHECK_IN_HOUR}:00:00`,
       checkOutLocalDateTime: `${toDateStr(params.checkOut)}T${DEFAULT_CHECK_OUT_HOUR}:00:00`,
       guestInformation,
-      externalReservationId: params.reservationId,
+      // El nombre que la API reconoce: con `externalReservationId` el ID quedaba vacío.
+      externalBookingId: params.reservationId,
       channel: 'HOSTFULLY',
       // Backward-compat sin interferir con el esquema principal.
       checkInDate: toDateStr(params.checkIn),
@@ -132,7 +132,7 @@ export async function trySyncBookingToHostfully(
         checkInLocalDateTime: payload.checkInLocalDateTime,
         checkOutLocalDateTime: payload.checkOutLocalDateTime,
         hasGuestEmail: Boolean(params.guestEmail),
-        hasGuestPhone: Boolean(guestPhone),
+        hasGuestPhone: Boolean(guestInformation.phoneNumber),
       });
     }
     // El bloqueo temporal (hold) y la reserva ocupan las mismas noches: primero se libera el
@@ -141,7 +141,7 @@ export async function trySyncBookingToHostfully(
     if (params.reservationId) await releaseHostfullyHold(params.reservationId);
     let hostfullyLead: Record<string, unknown>;
     try {
-      hostfullyLead = await createHostfullyBookingLead(payload);
+      hostfullyLead = await createLeadWithFallback(payload, params);
     } catch (createErr) {
       if (params.reservationId) {
         await placeHostfullyHold(params.reservationId, {

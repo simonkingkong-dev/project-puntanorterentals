@@ -18,6 +18,7 @@ import { useCart, getCartItemKey, getDraftFromStorage } from '@/lib/cart-context
 import { useLocale } from '@/components/providers/locale-provider';
 import { resolveLodgingPricingFromTotalUsd } from '@/lib/lodging-taxes';
 import { describePaymentFailure, type PaymentFailure } from '@/lib/payment-errors';
+import { formatGuestCounts } from '@/lib/guest-counts';
 
 // Clave pública: disponible en build (NEXT_PUBLIC_*) o en runtime; evita undefined en loadStripe
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '');
@@ -167,6 +168,7 @@ type ReservationPaymentInfo = {
   checkIn: string;
   checkOut: string;
   guests: number;
+  children?: number;
   totalAmount: number;
   expiresAt?: string;
 };
@@ -218,6 +220,7 @@ function PaymentContent() {
           checkIn: draft.checkIn,
           checkOut: draft.checkOut,
           guests: draft.guests ?? 1,
+          children: draft.children ?? 0,
           guestName: draft.guestName,
           guestEmail: draft.guestEmail,
           guestPhone: draft.guestPhone,
@@ -266,6 +269,7 @@ function PaymentContent() {
                 checkIn: typeof r.checkIn === 'string' ? r.checkIn : r.checkIn?.toISOString?.() ?? '',
                 checkOut: typeof r.checkOut === 'string' ? r.checkOut : r.checkOut?.toISOString?.() ?? '',
                 guests: r.guests ?? 1,
+                children: r.children,
                 totalAmount: amountVal,
               });
             }
@@ -315,6 +319,7 @@ function PaymentContent() {
           checkIn,
           checkOut,
           guests: data.guests ?? 1,
+          children: data.children,
           totalAmount,
           expiresAt,
         });
@@ -569,7 +574,7 @@ function PaymentContent() {
             </div>
             <div className="flex justify-between items-baseline">
               <span className="text-gray-600">{t('payment_total_guests', 'Total guests:')}</span>
-              <span className="font-medium">{reservationInfo.guests ?? 1}</span>
+              <span className="font-medium">{formatGuestCounts(reservationInfo, locale)}</span>
             </div>
             <div className="border-t pt-3 mt-3">
               <div className="flex justify-between items-baseline">

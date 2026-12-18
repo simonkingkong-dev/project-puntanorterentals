@@ -1,5 +1,5 @@
 /**
- * Escribe concepto, huésped y teléfono en un pago de Stripe anterior a las notas automáticas.
+ * Escribe concepto, huésped, teléfono y correo en un pago de Stripe anterior a las notas automáticas.
  * Uso: STRIPE_SECRET_KEY=... node scripts/add-stripe-payment-note.mjs <reservationId>
  * Lee la reserva con las credenciales de Firebase de .env.local.
  */
@@ -36,10 +36,11 @@ const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 const concepto = `Estancia: ${clean(property?.title)}, ${day(r.checkIn)} a ${day(r.checkOut)}`;
 const nombre = clean(r.guestName) || "Sin nombre";
 const telefono = clean(r.guestPhone) || "Sin teléfono";
+const email = clean(r.guestEmail) || "Sin correo";
 
 const pi = await new Stripe(stripeKey).paymentIntents.update(r.stripePaymentId, {
   description: concepto,
-  metadata: { concepto, huesped_nombre: nombre, huesped_telefono: telefono },
+  metadata: { concepto, huesped_nombre: nombre, huesped_telefono: telefono, huesped_email: email },
 });
 console.log("Nota guardada en", pi.id, "→", pi.description);
 process.exit(0);

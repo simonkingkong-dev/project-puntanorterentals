@@ -15,7 +15,7 @@ import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE } from '@/lib/country-codes';
 import { calculateNights } from '@/lib/utils/date';
 import { getMinNights, validateMinNights, validateWebCheckInLeadTime } from '@/lib/booking-policy';
 import { useCart } from '@/lib/cart-context';
-import { CreditCard, Loader2, Users, Calendar, AlertCircle, ShoppingCart, ChevronRight } from 'lucide-react';
+import { CreditCard, Loader2, Calendar, AlertCircle, ShoppingCart, ChevronRight } from 'lucide-react';
 import type { Currency } from '@/components/ui/currency-select';
 import { roundForDisplay } from '@/lib/round-display-money';
 import { getUsdDisplayMultiplier } from '@/lib/display-exchange-rate';
@@ -26,6 +26,7 @@ import {
   getExtraGuestFeePerNightUsd,
   getIncludedGuests,
 } from '@/lib/pricing-guests';
+import { resolveGuestCounts } from '@/lib/guest-counts';
 import { computeLodgingTaxesUsd } from '@/lib/lodging-taxes';
 import { computeLodgingDisplayPricing } from '@/lib/lodging-display-pricing';
 import { sumNightlyRatesUsd } from '@/lib/property-nightly-total';
@@ -39,6 +40,9 @@ interface ReservationFormProps {
   selectedDates?: { checkIn?: Date; checkOut?: Date };
   bookingGuests: number;
   onBookingGuestsChange: (n: number) => void;
+  /** Menores (3 a 17 años) incluidos en `bookingGuests`. */
+  bookingChildren: number;
+  onBookingChildrenChange: (n: number) => void;
   onReservationComplete?: () => void;
   currency?: Currency;
   pricePerNightDisplay?: number;
@@ -85,6 +89,8 @@ export default function ReservationForm({
   selectedDates,
   bookingGuests,
   onBookingGuestsChange,
+  bookingChildren,
+  onBookingChildrenChange,
   onReservationComplete,
   currency = 'USD',
   pricePerNightDisplay,
@@ -108,6 +114,8 @@ export default function ReservationForm({
   const [hostfullyNightlyTotal, setHostfullyNightlyTotal] = useState<number | null>(null);
   const [nightlyBreakdown, setNightlyBreakdown] = useState<Array<{ date: string; amount: number }>>([]);
 
+
+  const { adults, children: minors } = resolveGuestCounts({ guests: bookingGuests, children: bookingChildren });
 
   const hasFullRange = Boolean(selectedDates?.checkIn && selectedDates?.checkOut);
   const nights = hasFullRange && selectedDates ? calculateNights(selectedDates.checkIn!, selectedDates.checkOut!) : 0;
@@ -310,6 +318,8 @@ const handleSubmit = async (e: React.FormEvent) => {
           checkIn: checkInStr,
           checkOut: checkOutStr,
           guests: bookingGuests,
+          adults,
+          children: minors,
           guestName: `${formData.guestFirstName} ${formData.guestLastName}`.trim(),
           guestFirstName: formData.guestFirstName,
           guestLastName: formData.guestLastName,
@@ -396,7 +406,7 @@ const handleSubmit = async (e: React.FormEvent) => {
     );
   }
 
-  const guestOptionsCount = Math.max(1, property.maxGuests);
+  const maxGuests = Math.max(1, property.maxGuests);
 
   return (
     <Card>
@@ -474,26 +484,55 @@ const handleSubmit = async (e: React.FormEvent) => {
               </div>
             </fieldset>
 
-            <div>
-              <Label htmlFor="guests">{t('reservation_guests_label', 'Number of guests *')}</Label>
-              <Select
-                value={bookingGuests.toString()}
-                onValueChange={(value) => onBookingGuestsChange(parseInt(value, 10))}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Array.from({ length: guestOptionsCount }, (_, i) => i + 1).map((num) => (
-                    <SelectItem key={num} value={num.toString()}>
-                      <div className="flex items-center gap-2">
-                        <Users className="w-4 h-4" />
-                        {num} {num === 1 ? t('property_guest_singular', 'guest') : t('property_guests', 'guests')}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <Label htmlFor="adults">{t('reservation_adults_label', 'Adults *')}</Label>
+                  <Select
+                    value={adults.toString()}
+                    onValueChange={(value) => onBookingGuestsChange(parseInt(value, 10) + minors)}
+                  >
+                    <SelectTrigger id="adults">
+                      <SelectValue>{adults}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from({ length: maxGuests - minors }, (_, i) => i + 1).map((num) => (
+                        <SelectItem key={num} value={num.toString()}>
+                          {num}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="children">{t('reservation_children_label', 'Children (3–17)')}</Label>
+                  <Select
+                    value={minors.toString()}
+                    disabled={maxGuests === 1}
+                    onValueChange={(value) => {
+                      const next = parseInt(value, 10);
+                      onBookingChildrenChange(next);
+                      onBookingGuestsChange(adults + next);
+                    }}
+                  >
+                    <SelectTrigger id="children">
+                      {/* Con el valor explícito: Radix dejaba vacío el "0" inicial. */}
+                      <SelectValue>{minors}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from({ length: maxGuests - adults + 1 }, (_, i) => i).map((num) => (
+                        <SelectItem key={num} value={num.toString()}>
+                          {num}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <p className="text-xs text-gray-500">
+                {t('reservation_guests_limit', 'Up to {n} guests, at least 1 adult.').replace('{n}', String(maxGuests))}{' '}
+                {t('reservation_infants_note', 'Infants under 3 stay free.')}
+              </p>
             </div>
           </div>
 

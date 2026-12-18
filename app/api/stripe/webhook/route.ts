@@ -105,6 +105,7 @@ export async function POST(request: Request) {
             guestPhone: data.guestPhone,
             totalAmountUsd: Number(data.totalAmount) || undefined,
             guests: Number(data.guests) || undefined,
+            children: Number(data.children) || 0,
             locale: data.locale === 'en' ? 'en' : 'es',
             chargedAmount: (paymentIntent.amount_received ?? paymentIntent.amount ?? 0) / 100,
             chargedCurrency: paymentIntent.currency,

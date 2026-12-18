@@ -192,6 +192,7 @@ export async function POST(request: NextRequest) {
       guestPhone: updated.guestPhone,
       totalAmountUsd: Number(updated.totalAmount) || undefined,
       guests: Number(updated.guests) || undefined,
+      children: Number(updated.children) || 0,
       locale: updated.locale === 'en' ? 'en' : 'es',
       chargedAmount: (paymentIntent.amount_received ?? paymentIntent.amount ?? 0) / 100,
       chargedCurrency: paymentIntent.currency,
