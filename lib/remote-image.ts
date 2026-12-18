@@ -6,7 +6,7 @@
 export function remoteImageShouldBypassOptimization(src: string | null | undefined): boolean {
   if (!src || !/^https?:\/\//i.test(src)) return false;
   try {
-    return new URL(src).hostname.toLowerCase() === "orbirental-images.s3.amazonaws.com";
+    return ["img.hfcdn.net", "orbirental-images.s3.amazonaws.com"].includes(new URL(src).hostname.toLowerCase());
   } catch {
     return false;
   }
