@@ -11,6 +11,7 @@ import {
 } from "@/lib/hostfully/client";
 import { Property } from "@/lib/types";
 import { optimizePropertyImageUrls } from "@/lib/optimize-property-image";
+import { hasOwnContent, keepExistingContent } from "@/lib/property-sync-merge";
 import { HOSTFULLY_PRICE_MARKUP_MULTIPLIER } from "@/lib/hostfully-price-markup";
 import { unitSlugForHostfullyUid } from "@/lib/unit-slugs";
 
@@ -202,12 +203,6 @@ function extractAmenities(h: HostfullyRaw): string[] {
     }
   }
   return Array.from(new Set(out));
-}
-
-/** Si en Firestore hay texto con contenido, se respeta; `""` no cuenta y se usa Hostfully. */
-function coalesceText(existing: unknown, incoming: string | undefined): string | undefined {
-  if (typeof existing === "string" && existing.trim()) return existing.trim();
-  return incoming;
 }
 
 function pickDescriptionByLocale(
@@ -706,13 +701,18 @@ export async function syncHostfullyProperties(): Promise<{
       }
 
       let propData = mapHostfullyToProperty(raw);
-      if (process.env.HOSTFULLY_OPTIMIZE_IMAGES !== "false" && propData.images?.length) {
+      const current = await adminDb
+        .collection("properties")
+        .where("hostfullyPropertyId", "==", uid)
+        .limit(1)
+        .get();
+      const keepsPhotos = !current.empty && hasOwnContent("images", current.docs[0].data().images);
+      if (!keepsPhotos && process.env.HOSTFULLY_OPTIMIZE_IMAGES !== "false" && propData.images?.length) {
         propData = {
           ...propData,
           images: await optimizePropertyImageUrls(
             propData.images,
-            `properties/${propData.slug || uid}`,
-            10
+            `properties/${propData.slug || uid}`
           ),
         };
       }
@@ -739,58 +739,10 @@ export async function syncHostfullyProperties(): Promise<{
           transaction.set(ref, { ...cleanDataToSaveNew, createdAt: now });
           created++;
         } else {
-          // Propiedad existente: respetamos texto editado en admin (fallback-only)
+          // Propiedad existente: no se tocan sus fotos ni sus textos.
           const existing = snapshot.docs[0].data() as Partial<Property>;
-
-          const mergedText = {
-            // Título = nombre público Hostfully (publicName); se actualiza en cada sync.
-            title: propData.title,
-            description: coalesceText(existing.description, propData.description) ?? propData.description,
-            shortDescription: coalesceText(existing.shortDescription, propData.shortDescription),
-            longDescription: coalesceText(existing.longDescription, propData.longDescription),
-            summary: coalesceText(existing.summary, propData.summary),
-            summaryEs: coalesceText(existing.summaryEs, propData.summaryEs),
-            summaryEn: coalesceText(existing.summaryEn, propData.summaryEn),
-            notes: coalesceText(existing.notes, propData.notes),
-            notesEs: coalesceText(existing.notesEs, propData.notesEs),
-            notesEn: coalesceText(existing.notesEn, propData.notesEn),
-            interaction: coalesceText(existing.interaction, propData.interaction),
-            interactionEs: coalesceText(existing.interactionEs, propData.interactionEs),
-            interactionEn: coalesceText(existing.interactionEn, propData.interactionEn),
-            neighborhood: coalesceText(existing.neighborhood, propData.neighborhood),
-            neighborhoodEs: coalesceText(existing.neighborhoodEs, propData.neighborhoodEs),
-            neighborhoodEn: coalesceText(existing.neighborhoodEn, propData.neighborhoodEn),
-            access: coalesceText(existing.access, propData.access),
-            accessEs: coalesceText(existing.accessEs, propData.accessEs),
-            accessEn: coalesceText(existing.accessEn, propData.accessEn),
-            space: coalesceText(existing.space, propData.space),
-            spaceEs: coalesceText(existing.spaceEs, propData.spaceEs),
-            spaceEn: coalesceText(existing.spaceEn, propData.spaceEn),
-            transit: coalesceText(existing.transit, propData.transit),
-            transitEs: coalesceText(existing.transitEs, propData.transitEs),
-            transitEn: coalesceText(existing.transitEn, propData.transitEn),
-            houseManual: coalesceText(existing.houseManual, propData.houseManual),
-            houseManualEs: coalesceText(existing.houseManualEs, propData.houseManualEs),
-            houseManualEn: coalesceText(existing.houseManualEn, propData.houseManualEn),
-            descriptionEs: coalesceText(existing.descriptionEs, propData.descriptionEs),
-            descriptionEn: coalesceText(existing.descriptionEn, propData.descriptionEn),
-            shortDescriptionEs: coalesceText(existing.shortDescriptionEs, propData.shortDescriptionEs),
-            shortDescriptionEn: coalesceText(existing.shortDescriptionEn, propData.shortDescriptionEn),
-            longDescriptionEs: coalesceText(existing.longDescriptionEs, propData.longDescriptionEs),
-            longDescriptionEn: coalesceText(existing.longDescriptionEn, propData.longDescriptionEn),
-            amenities: Array.from(
-              new Set([
-                ...(Array.isArray(propData.amenities) ? propData.amenities : []),
-                ...(Array.isArray(existing.amenities)
-                  ? existing.amenities.filter((a): a is string => typeof a === "string" && a.trim().length > 0)
-                  : []),
-              ])
-            ),
-          };
-
           const dataToSaveExisting = {
-            ...propData,
-            ...mergedText,
+            ...keepExistingContent(propData, existing),
             hostfullyPropertyId: uid,
             availability: existing.availability ?? {},
             dailyRates: existing.dailyRates ?? {},

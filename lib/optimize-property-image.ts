@@ -81,16 +81,15 @@ export async function optimizePropertyImageUrl(
   }
 }
 
-/** Optimizes up to `limit` images (first pass on sync). */
+/** Copia todas las fotos, de 4 en 4 para no agotar la memoria del servidor. */
 export async function optimizePropertyImageUrls(
   urls: string[],
-  storageFolder: string,
-  limit = 8
+  storageFolder: string
 ): Promise<string[]> {
-  const slice = urls.slice(0, limit);
-  const rest = urls.slice(limit);
-  const optimized = await Promise.all(
-    slice.map((url) => optimizePropertyImageUrl(url, storageFolder))
-  );
-  return [...optimized, ...rest];
+  const result: string[] = [];
+  for (let i = 0; i < urls.length; i += 4) {
+    const batch = urls.slice(i, i + 4);
+    result.push(...(await Promise.all(batch.map((url) => optimizePropertyImageUrl(url, storageFolder)))));
+  }
+  return result;
 }

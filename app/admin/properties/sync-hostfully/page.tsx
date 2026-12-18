@@ -54,7 +54,8 @@ export default function SyncHostfullyPage() {
             Importar propiedades
           </CardTitle>
           <p className="text-sm text-muted-foreground">
-            Las propiedades existentes (vinculadas por Hostfully UID) se actualizarán.
+            En las propiedades existentes no se cambian las fotos, los textos, las comodidades
+            ni la marca de destacada; solo se rellena lo vacío y se actualizan datos como la capacidad.
             Las nuevas se crearán en Firestore con hostfullyPropertyId para que la
             disponibilidad y el feed iCal usen el PMS.
           </p>
