@@ -1,3 +1,6 @@
+import { getPropertyByIdAdmin } from '@/lib/firebase-admin-queries';
+import { quoteStayUsd } from '@/lib/reservation-quote';
+import { toCalendarDate } from '@/lib/calendar-day';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
 import { getNightsBetween, getFirstBlockedNight } from '@/lib/utils/date';
@@ -42,16 +45,15 @@ export async function POST(
       return NextResponse.json({ error: 'Token inválido' }, { status: 403 });
     }
 
-    const newCheckIn = body.newCheckIn ? new Date(body.newCheckIn) : null;
-    const newCheckOut = body.newCheckOut ? new Date(body.newCheckOut) : null;
-    const newGuests = body.newGuests ?? null;
-    const newTotal = Number(body.newTotal);
-    if (!newCheckIn || !newCheckOut || newTotal <= 0) {
+    const newCheckIn = body.newCheckIn ? toCalendarDate(new Date(body.newCheckIn)) : null;
+    const newCheckOut = body.newCheckOut ? toCalendarDate(new Date(body.newCheckOut)) : null;
+    const newGuests = body.newGuests == null ? null : Number(body.newGuests);
+    if (!newCheckIn || !newCheckOut) {
       return NextResponse.json({ error: 'Datos de modificación incompletos' }, { status: 400 });
     }
 
-    const oldCheckIn = data.checkIn?.toDate?.() ?? new Date(data.checkIn);
-    const oldCheckOut = data.checkOut?.toDate?.() ?? new Date(data.checkOut);
+    const oldCheckIn = toCalendarDate(data.checkIn?.toDate?.() ?? new Date(data.checkIn));
+    const oldCheckOut = toCalendarDate(data.checkOut?.toDate?.() ?? new Date(data.checkOut));
     const oldGuests = Number(data.guests) ?? 1;
     const propertyId = data.propertyId as string;
     const confirmedAt = data.confirmedAt?.toDate?.() ?? new Date(data.confirmedAt);
@@ -100,6 +102,18 @@ export async function POST(
           );
         }
       }
+    }
+
+    // El importe lo pone el servidor, no el navegador.
+    const propForQuote = await getPropertyByIdAdmin(propertyId);
+    const newTotal = propForQuote
+      ? quoteStayUsd(propForQuote, newCheckIn, newCheckOut, Number(newGuests ?? data.guests ?? 1))
+      : null;
+    if (newTotal == null) {
+      return NextResponse.json({ error: 'No se pudo calcular el precio de la estancia' }, { status: 400 });
+    }
+    if (newTotal <= Number(data.totalAmount)) {
+      return NextResponse.json({ error: 'Esta modificación no requiere pago' }, { status: 400 });
     }
 
     await ref.update({

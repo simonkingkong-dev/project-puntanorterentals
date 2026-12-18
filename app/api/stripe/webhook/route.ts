@@ -43,6 +43,12 @@ export async function POST(request: Request) {
         if (!reservationSnap.exists) return NextResponse.json({ received: true });
 
         const data = reservationSnap.data()!;
+        if (
+          paymentIntent.metadata.modification === '1' ||
+          (data.status === 'cancelled' && data.stripePaymentId === paymentIntent.id)
+        ) {
+          return NextResponse.json({ received: true });
+        }
         if (data.status === 'confirmed') {
           if (data.hostfullySyncPending) await ensureHostfullyBooking(reservationId);
           return NextResponse.json({ received: true });

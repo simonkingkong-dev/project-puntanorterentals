@@ -14,8 +14,8 @@ describe('buildHostfullyHoldPayload', () => {
     expect(p.type).toBe('BLOCK');
     expect(p.status).toBe('BLOCKED');
     expect(p.propertyUid).toBe('prop-1');
-    expect(p.checkInLocalDateTime).toBe('2026-12-20T00:00:00');
-    expect(p.checkOutLocalDateTime).toBe('2026-12-24T00:00:00');
+    expect(p.checkInLocalDateTime).toBe('2026-12-20T15:00:00');
+    expect(p.checkOutLocalDateTime).toBe('2026-12-24T11:00:00');
     expect(p.checkInDate).toBe('2026-12-20');
     expect(p.checkOutDate).toBe('2026-12-24');
   });

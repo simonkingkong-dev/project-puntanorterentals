@@ -1,3 +1,4 @@
+import { claimReservationLock, releaseReservationLock } from '@/lib/reservation-lock';
 import { NextRequest, NextResponse } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { adminDb } from '@/lib/firebase-admin';
@@ -19,6 +20,10 @@ export async function POST(
   const { id } = await context.params;
   if (!id) {
     return NextResponse.json({ error: 'ID de reserva requerido' }, { status: 400 });
+  }
+
+  if (!(await claimReservationLock(id))) {
+    return NextResponse.json({ error: 'Hay otro cambio en curso para esta reserva' }, { status: 409 });
   }
 
   try {
@@ -99,5 +104,7 @@ export async function POST(
   } catch (error) {
     console.error('Error cancelando reserva confirmada:', error);
     return NextResponse.json({ error: 'Error al cancelar la reserva' }, { status: 500 });
+  } finally {
+    await releaseReservationLock(id);
   }
 }

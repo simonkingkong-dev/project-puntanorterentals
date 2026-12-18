@@ -7,6 +7,9 @@
  * el equipo sepa de quién es el bloqueo y hasta cuándo debería existir.
  */
 
+import { toCalendarDate } from '@/lib/calendar-day';
+import { DEFAULT_CHECK_IN_HOUR, DEFAULT_CHECK_OUT_HOUR } from '@/lib/booking-policy';
+
 export interface HostfullyHoldPayloadInput {
   propertyUid: string;
   reservationId: string;
@@ -40,10 +43,10 @@ export function buildHostfullyHoldPayload(input: HostfullyHoldPayloadInput): Rec
     type: 'BLOCK',
     status: 'BLOCKED',
     propertyUid: input.propertyUid,
-    checkInLocalDateTime: toLocalDateTimeStr(input.checkIn),
-    checkOutLocalDateTime: toLocalDateTimeStr(input.checkOut),
-    checkInDate: toLocalDateStr(input.checkIn),
-    checkOutDate: toLocalDateStr(input.checkOut),
+    checkInLocalDateTime: `${toLocalDateStr(toCalendarDate(input.checkIn))}T${DEFAULT_CHECK_IN_HOUR}:00:00`,
+    checkOutLocalDateTime: `${toLocalDateStr(toCalendarDate(input.checkOut))}T${DEFAULT_CHECK_OUT_HOUR}:00:00`,
+    checkInDate: toLocalDateStr(toCalendarDate(input.checkIn)),
+    checkOutDate: toLocalDateStr(toCalendarDate(input.checkOut)),
     channel: 'HOSTFULLY',
     notes: `Hold web Punta Norte — reserva ${input.reservationId} en proceso de pago.${expiry}${reason}`,
   };
