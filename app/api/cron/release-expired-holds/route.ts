@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sweepHostfullyHolds } from "@/lib/hostfully/holds";
+import { retryPendingHostfullyBookings } from "@/lib/hostfully/ensure-booking";
 
 /**
  * POST /api/cron/release-expired-holds
@@ -16,8 +17,10 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Primero las reservas pagadas que faltan en Hostfully.
+    const bookings = await retryPendingHostfullyBookings();
     const result = await sweepHostfullyHolds();
-    return NextResponse.json({ success: true, ...result });
+    return NextResponse.json({ success: true, bookings, ...result });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Sweep failed";
     console.error("[cron release-expired-holds]", e);

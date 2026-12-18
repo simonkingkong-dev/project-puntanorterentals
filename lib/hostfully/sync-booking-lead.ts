@@ -3,10 +3,13 @@
  * Usado por el webhook de Stripe y por confirm-by-payment-intent.
  */
 import { getPropertyByIdAdmin } from '@/lib/firebase-admin-queries';
-import { createHostfullyBookingLead, extractLeadUid, registerHostfullyLeadPayment } from '@/lib/hostfully/client';
+import { extractLeadUid, registerHostfullyLeadPayment } from '@/lib/hostfully/client';
 import { placeHostfullyHold, releaseHostfullyHold } from '@/lib/hostfully/holds';
 import { adminDb } from '@/lib/firebase-admin';
 import { buildHostfullyQuoteOverrides } from '@/lib/hostfully/quote-overrides';
+import { createBookingLeadGuaranteed } from '@/lib/hostfully/create-booking-lead';
+import { buildHostfullyGuestInformation } from '@/lib/hostfully/guest-information';
+import { DEFAULT_CHECK_IN_HOUR, DEFAULT_CHECK_OUT_HOUR } from '@/lib/booking-policy';
 
 function isHostfullyDebugEnabled(): boolean {
   return process.env.HOSTFULLY_DEBUG === 'true';
@@ -24,12 +27,16 @@ export interface SyncBookingToHostfullyParams {
   /** Total cobrado en el sitio, siempre en USD (Hostfully opera en USD). Se envía como quoteOverrides.totalPrice. */
   totalAmountUsd?: number;
   guests?: number;
+  /** Menores (3 a 17 años) incluidos en `guests`. */
+  children?: number;
   /** Idioma del huésped al reservar; se exporta como guestInformation.preferredLocale para que los mensajes de Hostfully lleguen en su idioma. */
   locale?: 'es' | 'en';
   /** Lo realmente cobrado por Stripe (puede ser MXN/EUR); se deja en la nota para poder conciliar. */
   chargedAmount?: number;
   chargedCurrency?: string;
   stripePaymentIntentId?: string;
+  /** Aviso para el equipo; se antepone como "REVISAR" en las notas de la reserva. */
+  warning?: string;
 }
 
 export type SyncBookingResult =
@@ -63,55 +70,19 @@ export async function trySyncBookingToHostfully(
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
         d.getDate()
       ).padStart(2, '0')}`;
-    const toLocalDateTime = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      const ss = String(d.getSeconds()).padStart(2, '0');
-      return `${y}-${m}-${day}T${hh}:${mm}:${ss}`;
-    };
-    const normalizedName = (params.guestName ?? '').trim();
-    const firstName =
-      (params.guestFirstName ?? '').trim() ||
-      normalizedName.split(/\s+/).filter(Boolean)[0] ||
-      'Guest';
-    const lastName =
-      (params.guestLastName ?? '').trim() ||
-      normalizedName
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(1)
-        .join(' ') ||
-      'Punta Norte';
-    const guestPhone = (params.guestPhone ?? '').trim();
-    const guestInformation: Record<string, unknown> = {
-      firstName,
-      lastName,
-      email: params.guestEmail,
-      fullName: normalizedName || `${firstName} ${lastName}`,
-    };
-    if (guestPhone) {
-      guestInformation.phoneNumber = guestPhone;
-    }
-    const guests = Number(params.guests);
-    if (Number.isFinite(guests) && guests > 0) {
-      guestInformation.adultCount = guests;
-    }
-    if (params.locale === 'es' || params.locale === 'en') {
-      guestInformation.preferredLocale = { language: params.locale };
-    }
+    const guestInformation = buildHostfullyGuestInformation(params);
 
     const payload: Record<string, unknown> = {
       type: 'BOOKING',
       status: 'BOOKED',
       propertyUid: hostfullyPropertyId,
       // Variante confirmada para este tenant.
-      checkInLocalDateTime: toLocalDateTime(params.checkIn),
-      checkOutLocalDateTime: toLocalDateTime(params.checkOut),
+      // Las fechas guardadas no llevan hora de llegada: sin esto quedaban a las 05:00.
+      checkInLocalDateTime: `${toDateStr(params.checkIn)}T${DEFAULT_CHECK_IN_HOUR}:00:00`,
+      checkOutLocalDateTime: `${toDateStr(params.checkOut)}T${DEFAULT_CHECK_OUT_HOUR}:00:00`,
       guestInformation,
-      externalReservationId: params.reservationId,
+      // El nombre que la API reconoce: con `externalReservationId` el ID quedaba vacío.
+      externalBookingId: params.reservationId,
       channel: 'HOSTFULLY',
       // Backward-compat sin interferir con el esquema principal.
       checkInDate: toDateStr(params.checkIn),
@@ -132,13 +103,16 @@ export async function trySyncBookingToHostfully(
           : '';
       payload.notes = `Reserva web Punta Norte — total ${totalUsd} USD (incl. IVA/ISH).${stripePart}`;
     }
+    if (params.warning) {
+      payload.notes = `REVISAR: ${params.warning} ${payload.notes ?? ''}`.trim();
+    }
     if (process.env.NODE_ENV === 'development' && isHostfullyDebugEnabled()) {
       console.log('[Hostfully] Creando lead con payload estable', {
         propertyUid: payload.propertyUid,
         checkInLocalDateTime: payload.checkInLocalDateTime,
         checkOutLocalDateTime: payload.checkOutLocalDateTime,
         hasGuestEmail: Boolean(params.guestEmail),
-        hasGuestPhone: Boolean(guestPhone),
+        hasGuestPhone: Boolean(guestInformation.phoneNumber),
       });
     }
     // El bloqueo temporal (hold) y la reserva ocupan las mismas noches: primero se libera el
@@ -147,11 +121,14 @@ export async function trySyncBookingToHostfully(
     if (params.reservationId) await releaseHostfullyHold(params.reservationId);
     let hostfullyLead: Record<string, unknown>;
     try {
-      hostfullyLead = await createHostfullyBookingLead(payload);
+      hostfullyLead = await createBookingLeadGuaranteed(payload, {
+        reservationId: params.reservationId,
+        summary: `tel ${params.guestPhone || '—'}, huéspedes ${params.guests ?? '—'}, menores ${params.children ?? 0}, idioma ${params.locale ?? 'es'}.`,
+      });
     } catch (createErr) {
       if (params.reservationId) {
         await placeHostfullyHold(params.reservationId, {
-          reason: 'PAGADA en Stripe pero falló crear la reserva aquí: crearla a mano y borrar este bloqueo.',
+          reason: 'PAGADA en Stripe; falta crear la reserva. El sitio reintenta solo cada pocos minutos; si se crea a mano, usar el mismo correo y las mismas fechas, y borrar este bloqueo.',
         });
       }
       throw createErr;

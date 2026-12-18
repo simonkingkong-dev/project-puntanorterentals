@@ -13,6 +13,7 @@ import { useLocale } from '@/components/providers/locale-provider';
 import type { Locale } from '@/lib/i18n/messages';
 import { describePaymentFailure, type PaymentFailure } from '@/lib/payment-errors';
 import { parseCurrency } from '@/lib/parse-currency';
+import { formatGuestCounts } from '@/lib/guest-counts';
 
 const POLL_INTERVAL_MS = 2000;
 const POLL_MAX_ATTEMPTS = 8; // ~16 segundos
@@ -459,7 +460,7 @@ function SuccessContent({
                 <Users className="w-4 h-4 text-gray-500" />
                 <div>
                   <p className="text-sm text-gray-600">{t('guests', 'Guests')}</p>
-                  <p className="font-medium">{reservationData.guests}</p>
+                  <p className="font-medium">{formatGuestCounts(reservationData, locale)}</p>
                 </div>
               </div>
               

@@ -4,6 +4,9 @@ export const PROPERTY_TIMEZONE = "America/Cancun";
 /** Hora estándar de check-in (15:00). */
 export const DEFAULT_CHECK_IN_HOUR = 15;
 
+/** Hora estándar de check-out (11:00). */
+export const DEFAULT_CHECK_OUT_HOUR = 11;
+
 /**
  * Plazo web para reservar el mismo día del check-in.
  * Hostfully admite hasta +7 h (22:00); la web cierra +6 h (21:00).

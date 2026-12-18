@@ -205,6 +205,8 @@ export interface Reservation {
   checkIn: Date;
   checkOut: Date;
   guests: number;
+  /** Menores (3 a 17 años) incluidos en `guests`; los infantes no se registran. */
+  children?: number;
   totalAmount: number;
   /** Moneda e importe cobrado por Stripe (puede diferir de totalAmount en USD). Opcional en documentos antiguos. */
   paidCurrency?: string;

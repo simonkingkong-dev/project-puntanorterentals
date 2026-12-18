@@ -41,6 +41,8 @@ async function hostfullyFetch<T>(
   const url = path.startsWith("http") ? path : `${baseUrl}${path}`;
 
   const res = await fetch(url, {
+    // Una llamada colgada frenaría la confirmación del pago y el cron.
+    signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(20_000) : undefined,
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -471,6 +473,8 @@ export async function registerHostfullyLeadPayment(
       return { synced: true, path: "/transactions", orderUid, orderTotal };
     } catch (e) {
       lastErr = e instanceof Error ? e.message : String(e);
+      // Sin respuesta (tiempo agotado, red) el pago pudo quedar registrado: no se manda otra vez.
+      if (!/Hostfully API error \d{3}/.test(lastErr)) return { synced: false, error: lastErr, orderUid, orderTotal };
       if (process.env.NODE_ENV === "development" && isHostfullyDebugEnabled()) {
         console.warn("[Hostfully payment sync] Variante /transactions rechazada", {
           body,
@@ -502,6 +506,7 @@ export async function registerHostfullyLeadPayment(
         return { synced: true, path };
       } catch (e) {
         lastErr = e instanceof Error ? e.message : String(e);
+        if (!/Hostfully API error \d{3}/.test(lastErr)) return { synced: false, error: lastErr };
       }
     }
   }
@@ -695,6 +700,23 @@ function toOptionalString(v: unknown): string | undefined {
   if (typeof v === "string") return v;
   const s = String(v);
   return s.trim() ? s : undefined;
+}
+
+/** Leads de una propiedad con entrada en `day` (YYYY-MM-DD) o al día siguiente. */
+export async function searchHostfullyLeadsByStay(
+  propertyUid: string,
+  day: string
+): Promise<HostfullyLead[]> {
+  const next = new Date(`${day}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const params = new URLSearchParams({
+    propertyUid,
+    checkInFrom: day,
+    checkInTo: next.toISOString().slice(0, 10),
+  });
+  const data = await hostfullyFetch<Record<string, unknown>>(`/leads?${params.toString()}`);
+  const list = data?.leads as unknown;
+  return Array.isArray(list) ? (list as HostfullyLead[]) : [];
 }
 
 /**

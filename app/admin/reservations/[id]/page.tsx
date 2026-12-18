@@ -15,6 +15,7 @@ import { computeReservationPriceBreakdown } from "@/lib/reservation-price-breakd
 import { stripe } from "@/lib/stripe";
 import { paymentDisplayFromIntent } from "@/lib/stripe-payment-display";
 import ReservationRowActions from "../reservation-row-actions";
+import { formatGuestCounts } from '@/lib/guest-counts';
 
 export const dynamic = "force-dynamic";
 
@@ -166,7 +167,7 @@ export default async function ReservationDetailPage({ params }: ReservationDetai
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600">Huéspedes</span>
-              <span className="font-medium text-right">{reservation.guests}</span>
+              <span className="font-medium text-right">{formatGuestCounts(reservation)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600">Reservada el</span>

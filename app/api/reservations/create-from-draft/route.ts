@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import { releasePendingReservationAdmin } from '@/lib/firebase-admin-queries';
 import { checkPropertyAvailability } from '@/app/(public)/properties/actions';
 import { isMissingFirestoreIndexError } from '@/lib/firestore-query-utils';
+import { validateGuestCounts } from '@/lib/guest-counts';
 
 const PENDING_RESERVATION_MINUTES = 10;
 
@@ -19,7 +20,9 @@ export async function POST(request: NextRequest) {
       slug,
       checkIn,
       checkOut,
-      guests = 1,
+      guests,
+      adults,
+      children,
       guestName,
       guestFirstName,
       guestLastName,
@@ -37,6 +40,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(guestEmail).trim())) {
+      return NextResponse.json({ error: 'Correo electrónico no válido' }, { status: 400 });
+    }
+
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
     if (
@@ -50,6 +57,15 @@ export async function POST(request: NextRequest) {
       );
     }
     const email = String(guestEmail).trim().toLowerCase();
+
+    const propertySnap = await adminDb.collection('properties').doc(String(propertyId)).get();
+    const guestCheck = validateGuestCounts(
+      { guests, adults, children },
+      Number(propertySnap.data()?.maxGuests) || undefined
+    );
+    if (!guestCheck.ok) {
+      return NextResponse.json({ error: guestCheck.error }, { status: 400 });
+    }
 
     // Revalidación crítica de disponibilidad en servidor (evita carreras entre pestañas/usuarios).
     const availability = await checkPropertyAvailability(
@@ -111,7 +127,8 @@ export async function POST(request: NextRequest) {
       guestPhone: guestPhone ?? '',
       checkIn: checkInDate,
       checkOut: checkOutDate,
-      guests: Number(guests) || 1,
+      guests: guestCheck.counts.guests,
+      children: guestCheck.counts.children,
       totalAmount: Number(totalAmount) || 0,
       locale: guestLocale,
       status: 'pending',
