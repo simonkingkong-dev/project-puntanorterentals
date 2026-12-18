@@ -473,6 +473,8 @@ export async function registerHostfullyLeadPayment(
       return { synced: true, path: "/transactions", orderUid, orderTotal };
     } catch (e) {
       lastErr = e instanceof Error ? e.message : String(e);
+      // Sin respuesta (tiempo agotado, red) el pago pudo quedar registrado: no se manda otra vez.
+      if (!/Hostfully API error \d{3}/.test(lastErr)) return { synced: false, error: lastErr, orderUid, orderTotal };
       if (process.env.NODE_ENV === "development" && isHostfullyDebugEnabled()) {
         console.warn("[Hostfully payment sync] Variante /transactions rechazada", {
           body,
@@ -504,6 +506,7 @@ export async function registerHostfullyLeadPayment(
         return { synced: true, path };
       } catch (e) {
         lastErr = e instanceof Error ? e.message : String(e);
+        if (!/Hostfully API error \d{3}/.test(lastErr)) return { synced: false, error: lastErr };
       }
     }
   }

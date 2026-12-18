@@ -33,6 +33,8 @@ function reducedPayloads(payload: Payload, summary: string): Payload[] {
     checkInLocalDateTime: payload.checkInLocalDateTime,
     checkOutLocalDateTime: payload.checkOutLocalDateTime,
     channel: payload.channel,
+    // Es nuestro propio ID: permite reconocer la reserva y no duplicarla en un reintento.
+    externalBookingId: payload.externalBookingId,
     notes: `${payload.notes ?? ''} REVISAR datos del huésped (Hostfully rechazó parte del envío): ${summary}`.trim(),
   };
   const strip = (o: Payload) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
