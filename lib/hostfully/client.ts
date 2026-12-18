@@ -697,6 +697,23 @@ function toOptionalString(v: unknown): string | undefined {
   return s.trim() ? s : undefined;
 }
 
+/** Leads de una propiedad con entrada en `day` (YYYY-MM-DD) o al día siguiente. */
+export async function searchHostfullyLeadsByStay(
+  propertyUid: string,
+  day: string
+): Promise<HostfullyLead[]> {
+  const next = new Date(`${day}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const params = new URLSearchParams({
+    propertyUid,
+    checkInFrom: day,
+    checkInTo: next.toISOString().slice(0, 10),
+  });
+  const data = await hostfullyFetch<Record<string, unknown>>(`/leads?${params.toString()}`);
+  const list = data?.leads as unknown;
+  return Array.isArray(list) ? (list as HostfullyLead[]) : [];
+}
+
 /**
  * Consulta leads via Hostfully (polling).
  * Nota: los nombres exactos de query params pueden variar por versión de API; aquí

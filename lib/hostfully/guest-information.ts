@@ -41,12 +41,11 @@ export function buildHostfullyGuestInformation(input: HostfullyGuestInput): Reco
   };
   const phone = toHostfullyPhone(input.guestPhone);
   if (phone) info.phoneNumber = phone;
-  if (Number(input.guests) > 0) {
-    const counts = resolveGuestCounts(input);
-    info.adultCount = counts.adults;
-    info.childrenCount = counts.children;
-  }
+  // Idioma y número de huéspedes van siempre: son parte de lo mínimo de una reserva.
+  const counts = resolveGuestCounts(input);
+  info.adultCount = counts.adults;
+  info.childrenCount = counts.children;
   // Texto ("es"), no objeto: la API v3.2 que usamos responde 400 "Invalid locale format".
-  if (input.locale === 'es' || input.locale === 'en') info.preferredLocale = input.locale;
+  info.preferredLocale = input.locale === 'en' ? 'en' : 'es';
   return info;
 }

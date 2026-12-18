@@ -26,8 +26,8 @@ describe('buildHostfullyGuestInformation', () => {
   it('omite lo que no es válido en vez de mandarlo', () => {
     const info = buildHostfullyGuestInformation({ guestName: 'Ana', guestPhone: 'sin número', locale: 'fr' });
     expect(info).not.toHaveProperty('phoneNumber');
-    expect(info).not.toHaveProperty('preferredLocale');
-    expect(info).not.toHaveProperty('adultCount');
+    // Idioma y huéspedes van siempre: son parte de lo mínimo de una reserva.
+    expect(info).toMatchObject({ preferredLocale: 'es', adultCount: 1, childrenCount: 0 });
     expect(toHostfullyPhone('984 000 0000')).toBe('9840000000');
   });
 });

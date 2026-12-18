@@ -1,5 +1,5 @@
 import { trySyncBookingToHostfully } from '@/lib/hostfully/sync-booking-lead';
-import { createHostfullyBookingLead } from '@/lib/hostfully/client';
+import { createHostfullyBookingLead, searchHostfullyLeadsByStay } from '@/lib/hostfully/client';
 
 jest.mock('@/lib/firebase-admin', () => ({ adminDb: {} }));
 jest.mock('@/lib/firebase-admin-queries', () => ({
@@ -11,6 +11,7 @@ jest.mock('@/lib/hostfully/holds', () => ({
 }));
 jest.mock('@/lib/hostfully/client', () => ({
   createHostfullyBookingLead: jest.fn(async () => ({ lead: { uid: 'lead-1' } })),
+  searchHostfullyLeadsByStay: jest.fn(async () => []),
   extractLeadUid: () => 'lead-1',
   registerHostfullyLeadPayment: jest.fn(),
 }));
@@ -52,9 +53,50 @@ describe('trySyncBookingToHostfully', () => {
     });
     expect(result).toEqual({ synced: true, leadUid: 'lead-1' });
     const retry = create.mock.calls[1][0];
-    expect(retry.guestInformation).toEqual({ firstName: 'Ana', lastName: 'Pérez', email: 'ana@example.com' });
+    // Lo mínimo que nunca se pierde: nombre, correo, idioma y huéspedes.
+    expect(retry.guestInformation).toEqual({
+      firstName: 'Ana', lastName: 'Pérez', fullName: 'Ana Pérez', email: 'ana@example.com',
+      preferredLocale: 'es', adultCount: 2, childrenCount: 1,
+    });
     expect(retry.notes).toContain('REVISAR');
     expect(retry.notes).toContain('+52 984 000 0000');
-    expect(retry.externalBookingId).toBe('res-1');
+    expect(retry.quoteOverrides).toBeUndefined();
+  });
+
+  const stay = {
+    reservationId: 'res-1',
+    checkIn: new Date(2026, 11, 18),
+    checkOut: new Date(2026, 11, 20),
+    guestName: 'Ana Pérez',
+    guestEmail: 'ana@example.com',
+    guests: 2,
+  };
+
+  it('crea la reserva aunque Hostfully rechace todo lo opcional', async () => {
+    const create = createHostfullyBookingLead as jest.Mock;
+    create.mockClear();
+    const reject = new Error('Hostfully API error 400: formato');
+    create.mockRejectedValueOnce(reject).mockRejectedValueOnce(reject).mockRejectedValueOnce(reject);
+    const result = await trySyncBookingToHostfully('p1', stay);
+    expect(result.synced).toBe(true);
+    expect(create.mock.calls[3][0].guestInformation).toEqual({
+      firstName: 'Ana', lastName: 'Pérez', email: 'ana@example.com',
+    });
+    expect(create.mock.calls[3][0].notes).toContain('idioma es');
+  });
+
+  it('no duplica una reserva que ya existe en Hostfully', async () => {
+    const create = createHostfullyBookingLead as jest.Mock;
+    create.mockClear();
+    (searchHostfullyLeadsByStay as jest.Mock).mockResolvedValueOnce([
+      {
+        uid: 'lead-1', type: 'BOOKING', status: 'BOOKED',
+        checkInLocalDateTime: '2026-12-18T15:00:00',
+        guestInformation: { email: 'ANA@example.com' },
+      },
+    ]);
+    const result = await trySyncBookingToHostfully('p1', stay);
+    expect(result.synced).toBe(true);
+    expect(create).not.toHaveBeenCalled();
   });
 });

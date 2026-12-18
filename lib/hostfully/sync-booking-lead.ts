@@ -3,10 +3,11 @@
  * Usado por el webhook de Stripe y por confirm-by-payment-intent.
  */
 import { getPropertyByIdAdmin } from '@/lib/firebase-admin-queries';
-import { createHostfullyBookingLead, extractLeadUid, registerHostfullyLeadPayment } from '@/lib/hostfully/client';
+import { extractLeadUid, registerHostfullyLeadPayment } from '@/lib/hostfully/client';
 import { placeHostfullyHold, releaseHostfullyHold } from '@/lib/hostfully/holds';
 import { adminDb } from '@/lib/firebase-admin';
 import { buildHostfullyQuoteOverrides } from '@/lib/hostfully/quote-overrides';
+import { createBookingLeadGuaranteed } from '@/lib/hostfully/create-booking-lead';
 import { buildHostfullyGuestInformation } from '@/lib/hostfully/guest-information';
 import { DEFAULT_CHECK_IN_HOUR, DEFAULT_CHECK_OUT_HOUR } from '@/lib/booking-policy';
 
@@ -34,37 +35,13 @@ export interface SyncBookingToHostfullyParams {
   chargedAmount?: number;
   chargedCurrency?: string;
   stripePaymentIntentId?: string;
+  /** Aviso para el equipo; se antepone como "REVISAR" en las notas de la reserva. */
+  warning?: string;
 }
 
 export type SyncBookingResult =
   | { synced: true; leadUid?: string }
   | { synced: false; error: unknown };
-
-/**
- * Si Hostfully rechaza la reserva por un dato mal formado (400), se reintenta solo con lo
- * indispensable del huésped y lo omitido queda en la nota: vale más una reserva con menos datos
- * que una estancia pagada que no existe en el calendario.
- */
-async function createLeadWithFallback(
-  payload: Record<string, unknown>,
-  params: SyncBookingToHostfullyParams
-): Promise<Record<string, unknown>> {
-  try {
-    return await createHostfullyBookingLead(payload);
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (!/Hostfully API error 400/.test(msg)) throw e;
-    console.error('[Hostfully] Reserva rechazada por formato; se reintenta con datos mínimos:', msg);
-    const full = payload.guestInformation as Record<string, unknown>;
-    const { firstName, lastName, email } = full;
-    const omitted = ` REVISAR datos del huésped (Hostfully rechazó el formato): tel ${params.guestPhone || '—'}, huéspedes ${params.guests ?? '—'}, menores ${params.children ?? 0}, idioma ${params.locale ?? '—'}.`;
-    return createHostfullyBookingLead({
-      ...payload,
-      guestInformation: { firstName, lastName, email },
-      notes: `${payload.notes ?? ''}${omitted}`.trim(),
-    });
-  }
-}
 
 /**
  * Si HOSTFULLY_ENABLE_WRITES está activo y la propiedad tiene hostfullyPropertyId,
@@ -126,6 +103,9 @@ export async function trySyncBookingToHostfully(
           : '';
       payload.notes = `Reserva web Punta Norte — total ${totalUsd} USD (incl. IVA/ISH).${stripePart}`;
     }
+    if (params.warning) {
+      payload.notes = `REVISAR: ${params.warning} ${payload.notes ?? ''}`.trim();
+    }
     if (process.env.NODE_ENV === 'development' && isHostfullyDebugEnabled()) {
       console.log('[Hostfully] Creando lead con payload estable', {
         propertyUid: payload.propertyUid,
@@ -141,7 +121,10 @@ export async function trySyncBookingToHostfully(
     if (params.reservationId) await releaseHostfullyHold(params.reservationId);
     let hostfullyLead: Record<string, unknown>;
     try {
-      hostfullyLead = await createLeadWithFallback(payload, params);
+      hostfullyLead = await createBookingLeadGuaranteed(payload, {
+        reservationId: params.reservationId,
+        summary: `tel ${params.guestPhone || '—'}, huéspedes ${params.guests ?? '—'}, menores ${params.children ?? 0}, idioma ${params.locale ?? 'es'}.`,
+      });
     } catch (createErr) {
       if (params.reservationId) {
         await placeHostfullyHold(params.reservationId, {

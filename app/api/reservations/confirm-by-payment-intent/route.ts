@@ -5,7 +5,7 @@ import { sendConfirmationEmail } from '@/lib/mail';
 import { Reservation } from '@/lib/types';
 import { updatePropertyAvailabilityAdmin } from '@/lib/firebase-admin-queries';
 import { generateDateRange } from '@/lib/utils/date';
-import { trySyncBookingToHostfully, registerAndRecordHostfullyPayment } from '@/lib/hostfully/sync-booking-lead';
+import { ensureHostfullyBooking } from '@/lib/hostfully/ensure-booking';
 import { checkPropertyAvailability } from '@/app/(public)/properties/actions';
 import { paymentDisplayFromIntent } from '@/lib/stripe-payment-display';
 
@@ -110,6 +110,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (data.status === 'confirmed') {
+      if (data.hostfullySyncPending) await ensureHostfullyBooking(reservationId);
       const checkIn = data.checkIn?.toDate?.() ?? new Date(data.checkIn);
       const checkOut = data.checkOut?.toDate?.() ?? new Date(data.checkOut);
       let propertyTitle: string | undefined;
@@ -135,6 +136,7 @@ export async function POST(request: NextRequest) {
       stripePaymentId: paymentIntent.id,
       confirmedAt,
       modifyToken,
+      hostfullySyncPending: true,
       updatedAt: new Date(),
     });
 
@@ -164,12 +166,12 @@ export async function POST(request: NextRequest) {
       excludeReservationId: reservationSnap.id,
       includePendingHolds: false,
       enforceStayRules: false,
+      alreadyPaid: true,
     });
     if (!availability.available) {
-      return NextResponse.json(
-        { error: availability.error || 'Las fechas ya no están disponibles' },
-        { status: 409 }
-      );
+      // Ya está cobrada: la reserva se crea igual y queda marcada para revisarla.
+      console.error('[confirm-by-payment-intent] Posible choque de fechas:', reservationId);
+      await reservationRef.update({ availabilityConflict: true });
     }
 
     const propSnap = propertyId
@@ -181,46 +183,7 @@ export async function POST(request: NextRequest) {
     if (!isHostfullyProperty) {
       await updatePropertyAvailabilityAdmin(propertyId, dateStrings, false);
     }
-    const syncResult = await trySyncBookingToHostfully(propertyId, {
-      reservationId: reservationSnap.id,
-      checkIn,
-      checkOut,
-      guestName: updated.guestName,
-      guestFirstName: updated.guestFirstName,
-      guestLastName: updated.guestLastName,
-      guestEmail: updated.guestEmail,
-      guestPhone: updated.guestPhone,
-      totalAmountUsd: Number(updated.totalAmount) || undefined,
-      guests: Number(updated.guests) || undefined,
-      children: Number(updated.children) || 0,
-      locale: updated.locale === 'en' ? 'en' : 'es',
-      chargedAmount: (paymentIntent.amount_received ?? paymentIntent.amount ?? 0) / 100,
-      chargedCurrency: paymentIntent.currency,
-      stripePaymentIntentId: paymentIntent.id,
-    });
-    if (!syncResult.synced) {
-      console.error('[Hostfully] Sync falló tras confirmar reserva:', syncResult.error);
-    } else if (syncResult.leadUid) {
-      await reservationRef.update({
-        hostfullyLeadUid: syncResult.leadUid,
-        hostfullySyncedAt: new Date(),
-      });
-    }
-    const leadUidForPayment =
-      syncResult.synced && syncResult.leadUid
-        ? syncResult.leadUid
-        : ((updated.hostfullyLeadUid as string | undefined) ?? '').trim() || undefined;
-    if (leadUidForPayment) {
-      await registerAndRecordHostfullyPayment({
-        reservationId: reservationSnap.id,
-        leadUid: leadUidForPayment,
-        amountUsd: Number(paymentIntent.metadata?.baseAmountUsd) || Number(updated.totalAmount) || 0,
-        chargedAmount: (paymentIntent.amount_received ?? paymentIntent.amount ?? 0) / 100,
-        chargedCurrency: paymentIntent.currency || 'usd',
-        stripePaymentIntentId: paymentIntent.id,
-        paidAt: paymentIntent.created ? new Date(paymentIntent.created * 1000) : new Date(),
-      });
-    }
+    await ensureHostfullyBooking(reservationSnap.id);
     await sendConfirmationEmail(reservationData);
 
     let propertyTitle: string | undefined;

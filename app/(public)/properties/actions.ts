@@ -209,6 +209,8 @@ async function reservationOwnsHostfullyHold(
  * - Si no hay hostfully id: usa Firestore + liberación de holds expirados.
  */
 export type CheckPropertyAvailabilityOptions = {
+  /** Comprobación posterior al cobro: la antelación mínima ya no aplica. */
+  alreadyPaid?: boolean;
   /** Excluye esta reserva del chequeo de holds (p. ej. la que está en página de pago). */
   excludeReservationId?: string;
   excludeClientToken?: string;
@@ -248,7 +250,7 @@ export async function checkPropertyAvailability(
     if (!property) return { available: false, error: "Propiedad no encontrada" };
 
     const leadTime = validateWebCheckInLeadTime(new Date(checkIn));
-    if (!leadTime.allowed) {
+    if (!leadTime.allowed && !options?.alreadyPaid) {
       return { available: false, error: leadTime.error };
     }
 
