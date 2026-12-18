@@ -4,6 +4,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import { checkPropertyAvailability } from '@/app/(public)/properties/actions';
 import { getNightsBetween } from '@/lib/utils/date';
 import { getEffectiveAvailability } from '@/lib/property-hierarchy';
+import { buildStripePaymentNotes } from '@/lib/stripe-payment-notes';
 
 const MXN_MARGIN = 0.2;
 
@@ -87,7 +88,9 @@ async function validateChargeable(
   amount: number,
   isModification: boolean,
   token: unknown
-): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+): Promise<
+  { ok: true; data: FirebaseFirestore.DocumentData } | { ok: false; error: string; status: number }
+> {
   if (typeof reservationId !== 'string' || !reservationId.trim()) {
     return { ok: false, error: 'reservationId requerido', status: 400 };
   }
@@ -131,7 +134,7 @@ async function validateChargeable(
         return { ok: false, error: `La noche del ${blocked} ya no está disponible`, status: 409 };
       }
     }
-    return { ok: true };
+    return { ok: true, data };
   }
 
   if (data.status !== 'pending') {
@@ -163,7 +166,26 @@ async function validateChargeable(
     };
   }
 
-  return { ok: true };
+  return { ok: true, data };
+}
+
+/** Concepto, huésped y teléfono para el panel de Stripe. Nunca bloquea el cobro. */
+async function paymentNotesFor(data: FirebaseFirestore.DocumentData, isModification: boolean) {
+  try {
+    const pending = isModification ? data.pendingModification : undefined;
+    const prop = await adminDb.collection('properties').doc(String(data.propertyId)).get();
+    return buildStripePaymentNotes({
+      propertyTitle: prop.data()?.title,
+      guestName: data.guestName,
+      guestPhone: data.guestPhone,
+      checkIn: toDateSafe(pending?.newCheckIn ?? data.checkIn),
+      checkOut: toDateSafe(pending?.newCheckOut ?? data.checkOut),
+      isModification,
+    });
+  } catch (e) {
+    console.error('No se pudieron preparar las notas del pago:', e);
+    return undefined;
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -209,6 +231,7 @@ export async function POST(request: NextRequest) {
     // (si nadie lo ha usado) para que no queden decenas de cobros "incompletos" en Stripe.
     const reservationRef = adminDb.collection('reservations').doc(String(reservationId));
     await cancelSupersededIntent(reservationRef);
+    const notes = await paymentNotesFor(gate.data, isModification);
 
     const paymentIntent = await stripe.paymentIntents.create({
       amount: Math.round(chargeAmount * 100), // smallest currency unit
@@ -216,7 +239,8 @@ export async function POST(request: NextRequest) {
       automatic_payment_methods: {
         enabled: true,
       },
-      metadata,
+      description: notes?.description,
+      metadata: { ...metadata, ...notes?.metadata },
     });
 
     try {

@@ -7,6 +7,7 @@ import { createHostfullyBookingLead, extractLeadUid, registerHostfullyLeadPaymen
 import { placeHostfullyHold, releaseHostfullyHold } from '@/lib/hostfully/holds';
 import { adminDb } from '@/lib/firebase-admin';
 import { buildHostfullyQuoteOverrides } from '@/lib/hostfully/quote-overrides';
+import { DEFAULT_CHECK_IN_HOUR, DEFAULT_CHECK_OUT_HOUR } from '@/lib/booking-policy';
 
 function isHostfullyDebugEnabled(): boolean {
   return process.env.HOSTFULLY_DEBUG === 'true';
@@ -63,15 +64,6 @@ export async function trySyncBookingToHostfully(
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
         d.getDate()
       ).padStart(2, '0')}`;
-    const toLocalDateTime = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      const ss = String(d.getSeconds()).padStart(2, '0');
-      return `${y}-${m}-${day}T${hh}:${mm}:${ss}`;
-    };
     const normalizedName = (params.guestName ?? '').trim();
     const firstName =
       (params.guestFirstName ?? '').trim() ||
@@ -100,7 +92,8 @@ export async function trySyncBookingToHostfully(
       guestInformation.adultCount = guests;
     }
     if (params.locale === 'es' || params.locale === 'en') {
-      guestInformation.preferredLocale = { language: params.locale };
+      // Texto ("es"), no objeto: Hostfully rechaza la reserva entera con 400 "Invalid locale format".
+      guestInformation.preferredLocale = params.locale;
     }
 
     const payload: Record<string, unknown> = {
@@ -108,8 +101,9 @@ export async function trySyncBookingToHostfully(
       status: 'BOOKED',
       propertyUid: hostfullyPropertyId,
       // Variante confirmada para este tenant.
-      checkInLocalDateTime: toLocalDateTime(params.checkIn),
-      checkOutLocalDateTime: toLocalDateTime(params.checkOut),
+      // Las fechas guardadas no llevan hora de llegada: sin esto quedaban a las 05:00.
+      checkInLocalDateTime: `${toDateStr(params.checkIn)}T${DEFAULT_CHECK_IN_HOUR}:00:00`,
+      checkOutLocalDateTime: `${toDateStr(params.checkOut)}T${DEFAULT_CHECK_OUT_HOUR}:00:00`,
       guestInformation,
       externalReservationId: params.reservationId,
       channel: 'HOSTFULLY',
