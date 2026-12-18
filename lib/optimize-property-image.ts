@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 
 const MAX_WIDTH = 1600;
 const JPEG_QUALITY = 82;
-const HOSTFULLY_S3_HOST = "orbirental-images.s3.amazonaws.com";
+const HOSTFULLY_HOSTS = ["img.hfcdn.net", "orbirental-images.s3.amazonaws.com"];
 const FIREBASE_STORAGE_HOST = "firebasestorage.googleapis.com";
 
 function isAlreadyOptimized(url: string): boolean {
@@ -18,7 +18,7 @@ function isAlreadyOptimized(url: string): boolean {
 
 function isHostfullySource(url: string): boolean {
   try {
-    return new URL(url).hostname.toLowerCase() === HOSTFULLY_S3_HOST;
+    return HOSTFULLY_HOSTS.includes(new URL(url).hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -37,13 +37,16 @@ async function uploadToStorage(jpeg: Buffer, folder: string): Promise<string> {
   const bucket = adminStorage.bucket();
   const path = `${folder}/${uuidv4()}.jpg`;
   const file = bucket.file(path);
+  // Con token, la URL funciona aunque el bucket no permita archivos públicos.
+  const token = uuidv4();
   await file.save(jpeg, {
-    metadata: { contentType: "image/jpeg", cacheControl: "public, max-age=31536000" },
+    metadata: {
+      contentType: "image/jpeg",
+      cacheControl: "public, max-age=31536000",
+      metadata: { firebaseStorageDownloadTokens: token },
+    },
   });
-  await file.makePublic().catch(() => {
-    /* bucket may use uniform access */
-  });
-  return `https://storage.googleapis.com/${bucket.name}/${path}`;
+  return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
 }
 
 /**
