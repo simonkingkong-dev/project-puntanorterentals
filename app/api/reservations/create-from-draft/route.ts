@@ -1,9 +1,12 @@
+import { quoteStayUsd } from '@/lib/reservation-quote';
+import { toCalendarDate } from '@/lib/calendar-day';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
-import { releasePendingReservationAdmin } from '@/lib/firebase-admin-queries';
 import { checkPropertyAvailability } from '@/app/(public)/properties/actions';
 import { isMissingFirestoreIndexError } from '@/lib/firestore-query-utils';
 import { validateGuestCounts } from '@/lib/guest-counts';
+import { getPropertyByIdAdmin } from '@/lib/firebase-admin-queries';
+import { releasePendingReservationAdmin } from '@/lib/firebase-admin-queries';
 
 const PENDING_RESERVATION_MINUTES = 10;
 
@@ -44,8 +47,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Correo electrónico no válido' }, { status: 400 });
     }
 
-    const checkInDate = new Date(checkIn);
-    const checkOutDate = new Date(checkOut);
+    const checkInDate = toCalendarDate(new Date(checkIn));
+    const checkOutDate = toCalendarDate(new Date(checkOut));
     if (
       !Number.isFinite(checkInDate.getTime()) ||
       !Number.isFinite(checkOutDate.getTime()) ||
@@ -78,6 +81,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: availability.error || 'Las fechas ya no están disponibles' },
         { status: 409 }
+      );
+    }
+
+    // El precio lo pone el servidor: el que llega del navegador se puede alterar.
+    const property = await getPropertyByIdAdmin(String(propertyId));
+    const serverTotal = property
+      ? quoteStayUsd(property, checkInDate, checkOutDate, guestCheck.counts.guests)
+      : null;
+    if (serverTotal == null) {
+      return NextResponse.json({ error: 'No se pudo calcular el precio de la estancia' }, { status: 400 });
+    }
+    if (Math.abs(serverTotal - Number(totalAmount)) > 1) {
+      console.warn(
+        `[create-from-draft] Total del navegador (${Number(totalAmount)}) distinto al del servidor (${serverTotal}) en ${propertyId}`
       );
     }
 
@@ -129,7 +146,7 @@ export async function POST(request: NextRequest) {
       checkOut: checkOutDate,
       guests: guestCheck.counts.guests,
       children: guestCheck.counts.children,
-      totalAmount: Number(totalAmount) || 0,
+      totalAmount: serverTotal,
       locale: guestLocale,
       status: 'pending',
       createdAt: new Date(),

@@ -8,6 +8,8 @@ import { placeHostfullyHold, releaseHostfullyHold } from '@/lib/hostfully/holds'
 import { adminDb } from '@/lib/firebase-admin';
 import { buildHostfullyQuoteOverrides } from '@/lib/hostfully/quote-overrides';
 import { createBookingLeadGuaranteed } from '@/lib/hostfully/create-booking-lead';
+import { toCalendarDate } from '@/lib/calendar-day';
+import { toLocalDateStr } from '@/lib/hostfully/hold-payload';
 import { buildHostfullyGuestInformation } from '@/lib/hostfully/guest-information';
 import { DEFAULT_CHECK_IN_HOUR, DEFAULT_CHECK_OUT_HOUR } from '@/lib/booking-policy';
 
@@ -66,10 +68,7 @@ export async function trySyncBookingToHostfully(
     const hostfullyPropertyId = property.hostfullyPropertyId;
     if (!hostfullyPropertyId) return { synced: true };
 
-    const toDateStr = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-        d.getDate()
-      ).padStart(2, '0')}`;
+    const toDateStr = (d: Date) => toLocalDateStr(toCalendarDate(d));
     const guestInformation = buildHostfullyGuestInformation(params);
 
     const payload: Record<string, unknown> = {

@@ -58,6 +58,11 @@ export async function GET(
       slug: propData.slug,
       pricePerNight: propData.pricePerNight ?? 0,
       maxGuests: propData.maxGuests ?? 1,
+      // Para que la página calcule el mismo precio que el servidor.
+      hostfullyPropertyId: propData.hostfullyPropertyId,
+      dailyRates: propData.dailyRates ?? {},
+      includedGuests: propData.includedGuests,
+      extraGuestFeePerNight: propData.extraGuestFeePerNight,
       availability: (propData.availability as Record<string, boolean>) ?? {},
       images: propData.images ?? [],
       amenities: propData.amenities ?? [],

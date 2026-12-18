@@ -1,3 +1,7 @@
+import { claimReservationLock, releaseReservationLock } from '@/lib/reservation-lock';
+import { getPropertyByIdAdmin } from '@/lib/firebase-admin-queries';
+import { quoteStayUsd } from '@/lib/reservation-quote';
+import { toCalendarDate } from '@/lib/calendar-day';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
 import { updatePropertyAvailabilityAdmin } from '@/lib/firebase-admin-queries';
@@ -21,6 +25,10 @@ export async function POST(
     return NextResponse.json({ error: 'ID de reserva requerido' }, { status: 400 });
   }
 
+  if (!(await claimReservationLock(id))) {
+    return NextResponse.json({ error: 'Hay otro cambio en curso para esta reserva' }, { status: 409 });
+  }
+
   try {
     const body = await request.json();
     const token = body?.token?.trim();
@@ -42,15 +50,14 @@ export async function POST(
       return NextResponse.json({ error: 'Token inválido' }, { status: 403 });
     }
 
-    const oldCheckIn = data.checkIn?.toDate?.() ?? new Date(data.checkIn);
-    const oldCheckOut = data.checkOut?.toDate?.() ?? new Date(data.checkOut);
+    const oldCheckIn = toCalendarDate(data.checkIn?.toDate?.() ?? new Date(data.checkIn));
+    const oldCheckOut = toCalendarDate(data.checkOut?.toDate?.() ?? new Date(data.checkOut));
     const oldGuests = Number(data.guests) ?? 1;
     const propertyId = data.propertyId as string;
 
-    const newCheckIn = body.newCheckIn ? new Date(body.newCheckIn) : oldCheckIn;
-    const newCheckOut = body.newCheckOut ? new Date(body.newCheckOut) : oldCheckOut;
-    const newGuests = body.newGuests ?? data.guests ?? 1;
-    const newTotal = Number(body.newTotal) ?? data.totalAmount;
+    const newCheckIn = body.newCheckIn ? toCalendarDate(new Date(body.newCheckIn)) : oldCheckIn;
+    const newCheckOut = body.newCheckOut ? toCalendarDate(new Date(body.newCheckOut)) : oldCheckOut;
+    const newGuests = Number(body.newGuests ?? data.guests ?? 1);
 
     const confirmedAt = data.confirmedAt?.toDate?.() ?? new Date(data.confirmedAt);
     const isWithinTwoHours = Date.now() - confirmedAt.getTime() <= TWO_HOURS_MS;
@@ -88,6 +95,19 @@ export async function POST(
       }
     }
 
+    // Sin pago no se puede pasar a una estancia más cara, diga lo que diga el navegador.
+    const propForQuote = await getPropertyByIdAdmin(propertyId);
+    const newTotal = propForQuote
+      ? quoteStayUsd(propForQuote, newCheckIn, newCheckOut, Number(newGuests ?? data.guests ?? 1))
+      : null;
+    if (newTotal == null) {
+      return NextResponse.json({ error: 'No se pudo calcular el precio de la estancia' }, { status: 400 });
+    }
+    const paidTotal = Number(data.totalAmount) || 0;
+    if (newTotal > paidTotal + 0.01) {
+      return NextResponse.json({ error: 'Este cambio tiene un costo adicional y requiere pago' }, { status: 409 });
+    }
+
     const oldDateStrings = generateDateRange(oldCheckIn, oldCheckOut);
     const newDateStrings = generateDateRange(newCheckIn, newCheckOut);
 
@@ -98,7 +118,6 @@ export async function POST(
       checkIn: newCheckIn,
       checkOut: newCheckOut,
       guests: newGuests,
-      totalAmount: newTotal,
       updatedAt: new Date(),
     });
 
@@ -106,5 +125,7 @@ export async function POST(
   } catch (error) {
     console.error('Error actualizando reserva confirmada:', error);
     return NextResponse.json({ error: 'Error al actualizar la reserva' }, { status: 500 });
+  } finally {
+    await releaseReservationLock(id);
   }
 }

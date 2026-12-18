@@ -21,6 +21,7 @@ import {
 import { ArrowLeft, Loader2, Users } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { es, enUS } from "date-fns/locale";
+import { toLocalDay } from "@/lib/calendar-day";
 import { calculateNights, getNightsBetween, getFirstBlockedNight } from "@/lib/utils/date";
 import AvailabilityCalendar from "@/components/ui/availability-calendar";
 import type { Property } from "@/lib/types";
@@ -28,8 +29,7 @@ import { toast } from "sonner";
 import { useCart } from "@/lib/cart-context";
 import { useLocale } from "@/components/providers/locale-provider";
 import { remoteImageShouldBypassOptimization } from "@/lib/remote-image";
-import { computeExtraGuestFeesUsd } from "@/lib/pricing-guests";
-import { computeLodgingTaxesUsd, computeTotalWithLodgingTaxesUsd } from "@/lib/lodging-taxes";
+import { quoteStay, quoteStayUsd } from "@/lib/reservation-quote";
 import { getLocalizedPropertyTitle } from "@/lib/property-localization";
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
@@ -88,8 +88,8 @@ export default function ModifyReservationPage() {
         if (json.error) throw new Error(json.error);
         setData(json);
         setSelectedDates({
-          checkIn: new Date(json.reservation.checkIn),
-          checkOut: new Date(json.reservation.checkOut),
+          checkIn: toLocalDay(json.reservation.checkIn),
+          checkOut: toLocalDay(json.reservation.checkOut),
         });
         setGuests(json.reservation.guests ?? 1);
       })
@@ -156,11 +156,8 @@ export default function ModifyReservationPage() {
 
   const handleUpdateConfirmed = async () => {
     if (!id || !token || !data || !selectedDates?.checkIn || !selectedDates?.checkOut) return;
-    const nightsHere = calculateNights(selectedDates.checkIn, selectedDates.checkOut);
     const p = data.property;
-    const nightly = nightsHere * (p?.pricePerNight ?? 0);
-    const extraGuest = p ? computeExtraGuestFeesUsd(guests, nightsHere, p) : 0;
-    const total = Math.round(computeTotalWithLodgingTaxesUsd(nightly + extraGuest));
+    const total = (p ? quoteStayUsd(p, selectedDates.checkIn, selectedDates.checkOut, guests) : null) ?? 0;
     setActionLoading(true);
     try {
       const res = await fetch(`/api/reservations/${id}/update-confirmed`, {
@@ -182,8 +179,8 @@ export default function ModifyReservationPage() {
       if (!detailRes.ok) throw new Error(detailJson.error);
       setData(detailJson);
       setSelectedDates({
-        checkIn: new Date(detailJson.reservation.checkIn),
-        checkOut: new Date(detailJson.reservation.checkOut),
+        checkIn: toLocalDay(detailJson.reservation.checkIn),
+        checkOut: toLocalDay(detailJson.reservation.checkOut),
       });
       setGuests(detailJson.reservation.guests ?? 1);
     } catch (err) {
@@ -195,11 +192,8 @@ export default function ModifyReservationPage() {
 
   const handleRefundDifference = async () => {
     if (!id || !token || !data || !selectedDates?.checkIn || !selectedDates?.checkOut) return;
-    const nightsHere = calculateNights(selectedDates.checkIn, selectedDates.checkOut);
     const p = data.property;
-    const nightly = nightsHere * (p?.pricePerNight ?? 0);
-    const extraGuest = p ? computeExtraGuestFeesUsd(guests, nightsHere, p) : 0;
-    const total = Math.round(computeTotalWithLodgingTaxesUsd(nightly + extraGuest));
+    const total = (p ? quoteStayUsd(p, selectedDates.checkIn, selectedDates.checkOut, guests) : null) ?? 0;
     setActionLoading(true);
     try {
       const res = await fetch(`/api/reservations/${id}/refund-difference`, {
@@ -221,8 +215,8 @@ export default function ModifyReservationPage() {
       if (!detailRes.ok) throw new Error(detailJson.error);
       setData(detailJson);
       setSelectedDates({
-        checkIn: new Date(detailJson.reservation.checkIn),
-        checkOut: new Date(detailJson.reservation.checkOut),
+        checkIn: toLocalDay(detailJson.reservation.checkIn),
+        checkOut: toLocalDay(detailJson.reservation.checkOut),
       });
       setGuests(detailJson.reservation.guests ?? 1);
     } catch (err) {
@@ -287,22 +281,28 @@ export default function ModifyReservationPage() {
   const confirmedAtMs = reservation.confirmedAt ? new Date(reservation.confirmedAt).getTime() : 0;
   const withinTwoHours = confirmedAtMs > 0 && Date.now() - confirmedAtMs < TWO_HOURS_MS;
 
-  const checkInDate = selectedDates?.checkIn ? new Date(selectedDates.checkIn) : new Date(reservation.checkIn);
-  const checkOutDate = selectedDates?.checkOut ? new Date(selectedDates.checkOut) : new Date(reservation.checkOut);
+  const checkInDate = selectedDates?.checkIn ? new Date(selectedDates.checkIn) : toLocalDay(reservation.checkIn);
+  const checkOutDate = selectedDates?.checkOut ? new Date(selectedDates.checkOut) : toLocalDay(reservation.checkOut);
   const nights =
     selectedDates?.checkIn && selectedDates?.checkOut
       ? calculateNights(selectedDates.checkIn, selectedDates.checkOut)
-      : calculateNights(reservation.checkIn, reservation.checkOut);
-  const nightlyOnlyUsd = nights * property.pricePerNight;
-  const extraGuestUsd = computeExtraGuestFeesUsd(guests, nights, property);
-  const subtotalBeforeService = nightlyOnlyUsd + extraGuestUsd;
-  const { ivaUsd, ishUsd, taxesUsd } = computeLodgingTaxesUsd(subtotalBeforeService);
-  const newTotal = subtotalBeforeService + taxesUsd;
+      : calculateNights(toLocalDay(reservation.checkIn), toLocalDay(reservation.checkOut));
   const previousTotal = reservation.totalAmount;
+  const quote = quoteStay(property, checkInDate, checkOutDate, guests);
+  const nightlyOnlyUsd = quote?.nightlyUsd ?? 0;
+  const extraGuestUsd = quote?.extraGuestUsd ?? 0;
+  const ivaUsd = quote?.ivaUsd ?? 0;
+  const ishUsd = quote?.ishUsd ?? 0;
+  // Sin cambios no hay nada que cobrar ni devolver, aunque las tarifas hayan variado.
+  const unchanged =
+    format(checkInDate, "yyyy-MM-dd") === format(toLocalDay(reservation.checkIn), "yyyy-MM-dd") &&
+    format(checkOutDate, "yyyy-MM-dd") === format(toLocalDay(reservation.checkOut), "yyyy-MM-dd") &&
+    guests === (reservation.guests ?? 1);
+  const newTotal = unchanged || !quote ? previousTotal : quote.totalUsd;
   const priceDiff = newTotal - previousTotal;
 
-  const resCheckIn = new Date(reservation.checkIn);
-  const resCheckOut = new Date(reservation.checkOut);
+  const resCheckIn = toLocalDay(reservation.checkIn);
+  const resCheckOut = toLocalDay(reservation.checkOut);
   const isAdditive =
     checkInDate.getTime() >= resCheckIn.getTime() &&
     checkOutDate.getTime() >= resCheckOut.getTime() &&

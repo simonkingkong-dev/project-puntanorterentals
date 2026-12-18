@@ -1,3 +1,5 @@
+import { claimReservationLock, releaseReservationLock } from '@/lib/reservation-lock';
+import { toCalendarDate } from '@/lib/calendar-day';
 import { NextRequest, NextResponse } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { adminDb } from '@/lib/firebase-admin';
@@ -8,6 +10,9 @@ import { generateDateRange } from '@/lib/utils/date';
 import { ensureHostfullyBooking } from '@/lib/hostfully/ensure-booking';
 import { checkPropertyAvailability } from '@/app/(public)/properties/actions';
 import { paymentDisplayFromIntent } from '@/lib/stripe-payment-display';
+
+/** Desde aquí se anotan los pagos ya aplicados (`appliedPaymentIntentIds`). */
+const APPLIED_LEDGER_SINCE = Date.parse('2026-12-18T21:19:29Z') / 1000;
 
 function toDateSafe(v: unknown): Date {
   if (v instanceof Date) return v;
@@ -31,6 +36,7 @@ function parseReservationDate(v: unknown): Date | null {
  * Si metadata.modification === '1', aplica pendingModification a la reserva confirmada.
  */
 export async function POST(request: NextRequest) {
+  let lockedId: string | null = null;
   try {
     const { payment_intent_id } = await request.json();
     if (!payment_intent_id || typeof payment_intent_id !== 'string') {
@@ -49,6 +55,14 @@ export async function POST(request: NextRequest) {
 
     const isModification = paymentIntent.metadata?.modification === '1';
 
+    // Aplicar un cambio pagado no puede cruzarse con un reembolso o una cancelación.
+    if (isModification) {
+      if (!(await claimReservationLock(reservationId))) {
+        return NextResponse.json({ error: 'Hay otro cambio en curso para esta reserva' }, { status: 409 });
+      }
+      lockedId = reservationId;
+    }
+
     const reservationRef = adminDb.collection('reservations').doc(reservationId);
     const reservationSnap = await reservationRef.get();
     if (!reservationSnap.exists) {
@@ -56,6 +70,14 @@ export async function POST(request: NextRequest) {
     }
 
     const data = reservationSnap.data()!;
+
+    // Ni un pago de cambio confirma una reserva, ni un pago ya usado revive una cancelada.
+    if (
+      (isModification && data.status !== 'confirmed') ||
+      (data.status === 'cancelled' && data.stripePaymentId === paymentIntent.id)
+    ) {
+      return NextResponse.json({ error: 'Este pago ya no puede confirmar la reserva' }, { status: 409 });
+    }
 
     if (isModification && data.status === 'confirmed') {
       const pending = data.pendingModification as {
@@ -69,10 +91,20 @@ export async function POST(request: NextRequest) {
       }
       const oldCheckIn = data.checkIn?.toDate?.() ?? new Date(data.checkIn);
       const oldCheckOut = data.checkOut?.toDate?.() ?? new Date(data.checkOut);
-      const newCheckIn = toDateSafe(pending.newCheckIn);
-      const newCheckOut = toDateSafe(pending.newCheckOut);
+      const newCheckIn = toCalendarDate(toDateSafe(pending.newCheckIn));
+      const newCheckOut = toCalendarDate(toDateSafe(pending.newCheckOut));
       const newGuests = pending.newGuests ?? data.guests ?? 1;
-      const newTotal = Number(pending.newTotal) ?? data.totalAmount;
+      const newTotal = Number(pending.newTotal);
+      // Un pago solo sirve para el cambio que pagó y una sola vez.
+      const applied = (data.appliedPaymentIntentIds ?? []) as string[];
+      const due = newTotal - Number(data.totalAmount);
+      if (
+        applied.includes(paymentIntent.id) ||
+        paymentIntent.created < APPLIED_LEDGER_SINCE ||
+        !(Math.abs(Number(paymentIntent.metadata?.baseAmountUsd) - due) <= 0.01)
+      ) {
+        return NextResponse.json({ error: 'El pago no corresponde a la modificación pendiente' }, { status: 409 });
+      }
       const propertyId = data.propertyId as string;
 
       const oldDateStrings = generateDateRange(oldCheckIn, oldCheckOut);
@@ -86,6 +118,7 @@ export async function POST(request: NextRequest) {
         guests: newGuests,
         totalAmount: newTotal,
         pendingModification: null,
+        appliedPaymentIntentIds: [...applied, paymentIntent.id],
         updatedAt: new Date(),
       });
 
@@ -206,5 +239,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Error confirmando reserva por payment intent:', error);
     return NextResponse.json({ error: 'Error al confirmar la reserva' }, { status: 500 });
+  } finally {
+    if (lockedId) await releaseReservationLock(lockedId);
   }
 }
