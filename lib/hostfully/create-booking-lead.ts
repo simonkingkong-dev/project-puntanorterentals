@@ -6,6 +6,9 @@ import { createHostfullyBookingLead, searchHostfullyLeadsByStay } from '@/lib/ho
 
 type Payload = Record<string, unknown>;
 
+/** Dominio reservado: no llega a nadie. */
+const PLACEHOLDER_EMAIL = 'revisar@example.com';
+
 export interface BookingLeadContext {
   reservationId?: string;
   /** Datos tal como los escribió el huésped; van a la nota si hay que recortar el envío. */
@@ -41,8 +44,14 @@ function reducedPayloads(payload: Payload, summary: string): Payload[] {
     ...(locale
       ? [{ ...base, guestInformation: strip({ ...essential, preferredLocale: { language: locale } }) }]
       : []),
-    // 3. Último recurso: que la reserva exista; idioma y huéspedes quedan en la nota.
+    // 3. Sin idioma ni huéspedes: quedan en la nota.
     { ...base, guestInformation: { firstName, lastName, email } },
+    // 4. Si lo rechazado es el correo o el nombre: que la reserva exista y los reales queden en la nota.
+    {
+      ...base,
+      guestInformation: { firstName: 'REVISAR', lastName: 'Datos en la nota', email: PLACEHOLDER_EMAIL },
+      notes: `${base.notes} Nombre real: ${String(fullName ?? `${firstName} ${lastName}`)}. Correo real: ${String(email)}.`,
+    },
   ];
 }
 
@@ -53,17 +62,20 @@ function reducedPayloads(payload: Payload, summary: string): Payload[] {
 async function findExistingBooking(payload: Payload, reservationId?: string): Promise<Payload | null> {
   const propertyUid = String(payload.propertyUid);
   const day = String(payload.checkInLocalDateTime).slice(0, 10);
+  const outDay = String(payload.checkOutLocalDateTime).slice(0, 10);
   const email = String((payload.guestInformation as Payload).email ?? '').toLowerCase();
   try {
     const leads = await searchHostfullyLeadsByStay(propertyUid, day);
     const match = leads.find((lead) => {
       if (lead.type !== 'BOOKING' || /CANCEL|DECLIN/i.test(String(lead.status ?? ''))) return false;
-      if (reservationId && lead.externalBookingId === reservationId) return true;
+      // Con referencia de otra reserva nuestra es otra estancia, aunque coincidan correo y fechas.
+      if (lead.externalBookingId) return lead.externalBookingId === reservationId;
       const guest = lead.guestInformation as Payload | undefined;
       return (
         email !== '' &&
         String(guest?.email ?? '').toLowerCase() === email &&
-        String(lead.checkInLocalDateTime ?? '').startsWith(day)
+        String(lead.checkInLocalDateTime ?? '').startsWith(day) &&
+        String(lead.checkOutLocalDateTime ?? '').startsWith(outDay)
       );
     });
     return match ? (match as Payload) : null;

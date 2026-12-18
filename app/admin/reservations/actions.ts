@@ -73,6 +73,7 @@ export async function confirmReservationAdmin(reservationId: string) {
       status: "confirmed",
       confirmedAt,
       modifyToken,
+      hostfullySyncPending: true,
       updatedAt: new Date(),
     });
     revalidatePath("/admin/reservations");

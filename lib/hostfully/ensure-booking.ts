@@ -10,7 +10,7 @@ import { trySyncBookingToHostfully, registerAndRecordHostfullyPayment } from '@/
 import { stripe } from '@/lib/stripe';
 
 /** Evita que dos rutas creen la misma reserva a la vez. */
-const LOCK_MS = 2 * 60 * 1000;
+const LOCK_MS = 5 * 60 * 1000;
 
 function toDate(v: unknown): Date {
   if (v instanceof Date) return v;
@@ -21,6 +21,8 @@ function toDate(v: unknown): Date {
 export type EnsureBookingResult = 'created' | 'already' | 'busy' | 'skipped' | 'failed';
 
 export async function ensureHostfullyBooking(reservationId: string): Promise<EnsureBookingResult> {
+  // Con las escrituras apagadas no se crea nada: se deja pendiente para cuando se enciendan.
+  if (process.env.HOSTFULLY_ENABLE_WRITES !== 'true') return 'skipped';
   const ref = adminDb.collection('reservations').doc(reservationId);
   try {
     const claim = await adminDb.runTransaction(async (tx) => {
@@ -88,6 +90,11 @@ export async function ensureHostfullyBooking(reservationId: string): Promise<Ens
       ...(sync.leadUid ? { hostfullyLeadUid: sync.leadUid } : {}),
     });
 
+    if (sync.leadUid && paymentIntentId && !paymentIntent) {
+      await ref.update({
+        hostfullyPaymentSync: { ok: false, error: 'No se pudo leer el pago en Stripe', at: new Date() },
+      });
+    }
     if (sync.leadUid && paymentIntent) {
       await registerAndRecordHostfullyPayment({
         reservationId,

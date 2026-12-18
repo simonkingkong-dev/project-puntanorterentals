@@ -30,7 +30,11 @@ jest.mock('@/lib/hostfully/sync-booking-lead', () => ({
 const sync = trySyncBookingToHostfully as jest.Mock;
 
 describe('ensureHostfullyBooking', () => {
+  const previous = process.env.HOSTFULLY_ENABLE_WRITES;
+  afterAll(() => { process.env.HOSTFULLY_ENABLE_WRITES = previous; });
+
   beforeEach(() => {
+    process.env.HOSTFULLY_ENABLE_WRITES = 'true';
     sync.mockReset();
     doc = {
       status: 'confirmed', propertyId: 'p1', hostfullySyncPending: true,

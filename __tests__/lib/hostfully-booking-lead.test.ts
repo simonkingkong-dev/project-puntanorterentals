@@ -92,11 +92,37 @@ describe('trySyncBookingToHostfully', () => {
       {
         uid: 'lead-1', type: 'BOOKING', status: 'BOOKED',
         checkInLocalDateTime: '2026-12-18T15:00:00',
+        checkOutLocalDateTime: '2026-12-20T11:00:00',
         guestInformation: { email: 'ANA@example.com' },
       },
     ]);
     const result = await trySyncBookingToHostfully('p1', stay);
     expect(result.synced).toBe(true);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('otra estancia del mismo huésped no se toma por duplicada', async () => {
+    const create = createHostfullyBookingLead as jest.Mock;
+    create.mockClear();
+    (searchHostfullyLeadsByStay as jest.Mock).mockResolvedValueOnce([
+      {
+        uid: 'otra', type: 'BOOKING', status: 'BOOKED', externalBookingId: 'res-0',
+        checkInLocalDateTime: '2026-12-18T15:00:00',
+        checkOutLocalDateTime: '2026-12-20T11:00:00',
+        guestInformation: { email: 'ana@example.com' },
+      },
+    ]);
+    await trySyncBookingToHostfully('p1', stay);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('si rechazan hasta el correo, crea la reserva y deja los datos reales en la nota', async () => {
+    const create = createHostfullyBookingLead as jest.Mock;
+    create.mockClear();
+    const reject = new Error('Hostfully API error 400: email');
+    for (let i = 0; i < 4; i++) create.mockRejectedValueOnce(reject);
+    const result = await trySyncBookingToHostfully('p1', stay);
+    expect(result.synced).toBe(true);
+    expect(create.mock.calls[4][0].notes).toContain('ana@example.com');
   });
 });

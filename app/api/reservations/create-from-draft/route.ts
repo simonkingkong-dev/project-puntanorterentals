@@ -40,6 +40,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(guestEmail).trim())) {
+      return NextResponse.json({ error: 'Correo electrónico no válido' }, { status: 400 });
+    }
+
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
     if (

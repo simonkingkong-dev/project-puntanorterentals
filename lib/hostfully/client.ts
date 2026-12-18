@@ -41,6 +41,8 @@ async function hostfullyFetch<T>(
   const url = path.startsWith("http") ? path : `${baseUrl}${path}`;
 
   const res = await fetch(url, {
+    // Una llamada colgada frenaría la confirmación del pago y el cron.
+    signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(20_000) : undefined,
     ...options,
     headers: {
       "Content-Type": "application/json",

@@ -128,7 +128,7 @@ export async function trySyncBookingToHostfully(
     } catch (createErr) {
       if (params.reservationId) {
         await placeHostfullyHold(params.reservationId, {
-          reason: 'PAGADA en Stripe pero falló crear la reserva aquí: crearla a mano y borrar este bloqueo.',
+          reason: 'PAGADA en Stripe; falta crear la reserva. El sitio reintenta solo cada pocos minutos; si se crea a mano, usar el mismo correo y las mismas fechas, y borrar este bloqueo.',
         });
       }
       throw createErr;

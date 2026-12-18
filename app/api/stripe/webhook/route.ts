@@ -48,6 +48,26 @@ export async function POST(request: Request) {
           return NextResponse.json({ received: true });
         }
 
+        const checkIn = data.checkIn?.toDate?.() ?? new Date(data.checkIn);
+        const checkOut = data.checkOut?.toDate?.() ?? new Date(data.checkOut);
+        const propertyId = data.propertyId as string;
+
+        let availabilityConflict = false;
+        if (propertyId) {
+          // Post-pago: excluir esta reserva y no aplicar reglas de estancia ni holds ajenos.
+          const availability = await checkPropertyAvailability(propertyId, checkIn, checkOut, {
+            excludeReservationId: reservationId,
+            includePendingHolds: false,
+            enforceStayRules: false,
+            alreadyPaid: true,
+          });
+          if (!availability.available) {
+            // Ya está cobrada: la reserva se crea igual y queda marcada para revisarla.
+            console.error('[Stripe Webhook] Posible choque de fechas:', reservationId);
+            availabilityConflict = true;
+          }
+        }
+
         const confirmedAt = new Date();
         const modifyToken = crypto.randomUUID();
         await reservationRef.update({
@@ -56,12 +76,9 @@ export async function POST(request: Request) {
           confirmedAt,
           modifyToken,
           hostfullySyncPending: true,
+          ...(availabilityConflict ? { availabilityConflict: true } : {}),
           updatedAt: new Date(),
         });
-
-        const checkIn = data.checkIn?.toDate?.() ?? new Date(data.checkIn);
-        const checkOut = data.checkOut?.toDate?.() ?? new Date(data.checkOut);
-        const propertyId = data.propertyId as string;
 
         const reservationData = {
           id: reservationSnap.id,
@@ -72,21 +89,6 @@ export async function POST(request: Request) {
         } as Reservation;
 
         if (propertyId) {
-          // Post-pago: excluir esta reserva (ya está 'confirmed' arriba, se encontraría
-          // a sí misma) y no aplicar reglas de estancia ni holds ajenos — un fallo aquí
-          // cancela una reserva ya cobrada, sin reembolso.
-          const availability = await checkPropertyAvailability(propertyId, checkIn, checkOut, {
-            excludeReservationId: reservationId,
-            includePendingHolds: false,
-            enforceStayRules: false,
-      alreadyPaid: true,
-          });
-          if (!availability.available) {
-            // Ya está cobrada: la reserva se crea igual y queda marcada para revisarla.
-            console.error('[Stripe Webhook] Posible choque de fechas:', reservationId);
-            await reservationRef.update({ availabilityConflict: true, updatedAt: new Date() });
-          }
-
           const propSnap = await adminDb.collection('properties').doc(propertyId).get();
           const isHostfullyProperty = Boolean(
             propSnap.exists && propSnap.data()?.hostfullyPropertyId

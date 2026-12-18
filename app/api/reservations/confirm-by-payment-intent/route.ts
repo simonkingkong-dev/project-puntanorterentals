@@ -129,6 +129,24 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    let availabilityConflict = false;
+    const pendingCheckIn = parseReservationDate(data.checkIn);
+    const pendingCheckOut = parseReservationDate(data.checkOut);
+    if (pendingCheckIn && pendingCheckOut && pendingCheckIn < pendingCheckOut) {
+      // Post-pago: mismas precauciones que el webhook.
+      const availability = await checkPropertyAvailability(data.propertyId as string, pendingCheckIn, pendingCheckOut, {
+        excludeReservationId: reservationSnap.id,
+        includePendingHolds: false,
+        enforceStayRules: false,
+        alreadyPaid: true,
+      });
+      if (!availability.available) {
+        // Ya está cobrada: la reserva se crea igual y queda marcada para revisarla.
+        console.error('[confirm-by-payment-intent] Posible choque de fechas:', reservationId);
+        availabilityConflict = true;
+      }
+    }
+
     const confirmedAt = new Date();
     const modifyToken = crypto.randomUUID();
     await reservationRef.update({
@@ -137,6 +155,7 @@ export async function POST(request: NextRequest) {
       confirmedAt,
       modifyToken,
       hostfullySyncPending: true,
+      ...(availabilityConflict ? { availabilityConflict: true } : {}),
       updatedAt: new Date(),
     });
 
@@ -159,20 +178,6 @@ export async function POST(request: NextRequest) {
       checkOut,
       createdAt: updated.createdAt?.toDate?.() ?? new Date(updated.createdAt),
     } as Reservation;
-
-    // Post-pago: mismas precauciones que el webhook — esta reserva ya está 'confirmed'
-    // y se encontraría a sí misma; un falso negativo aquí rechaza un pago ya cobrado.
-    const availability = await checkPropertyAvailability(propertyId, checkIn, checkOut, {
-      excludeReservationId: reservationSnap.id,
-      includePendingHolds: false,
-      enforceStayRules: false,
-      alreadyPaid: true,
-    });
-    if (!availability.available) {
-      // Ya está cobrada: la reserva se crea igual y queda marcada para revisarla.
-      console.error('[confirm-by-payment-intent] Posible choque de fechas:', reservationId);
-      await reservationRef.update({ availabilityConflict: true });
-    }
 
     const propSnap = propertyId
       ? await adminDb.collection('properties').doc(propertyId).get()
