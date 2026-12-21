@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { adminDb } from "@/lib/firebase-admin";
 import { uploadAdminBuffer } from "@/lib/admin-storage-upload";
@@ -51,6 +52,7 @@ export async function uploadAndExtractPropertyReviews(
   propertyId: string,
   formData: FormData
 ): Promise<{ success: boolean; created: number; error?: string }> {
+  await requireAdminAuth();
   if (!propertyId) return { success: false, created: 0, error: "ID de propiedad requerido" };
 
   const entries = formData.getAll("screenshots");
@@ -137,6 +139,7 @@ export async function updatePropertyReview(
     sortOrder: number;
   }
 ) {
+  await requireAdminAuth();
   if (!reviewId || !propertyId) return { success: false, error: "IDs requeridos" };
 
   await adminDb.collection("property_reviews").doc(reviewId).update({
@@ -153,6 +156,7 @@ export async function updatePropertyReview(
 }
 
 export async function publishPropertyReview(reviewId: string, propertyId: string) {
+  await requireAdminAuth();
   await adminDb.collection("property_reviews").doc(reviewId).update({ status: "published" });
   revalidatePath(`/admin/properties/${propertyId}/reviews`);
   await revalidatePropertyPublicPage(propertyId);
@@ -160,6 +164,7 @@ export async function publishPropertyReview(reviewId: string, propertyId: string
 }
 
 export async function unpublishPropertyReview(reviewId: string, propertyId: string) {
+  await requireAdminAuth();
   await adminDb.collection("property_reviews").doc(reviewId).update({ status: "draft" });
   revalidatePath(`/admin/properties/${propertyId}/reviews`);
   await revalidatePropertyPublicPage(propertyId);
@@ -167,6 +172,7 @@ export async function unpublishPropertyReview(reviewId: string, propertyId: stri
 }
 
 export async function deletePropertyReview(reviewId: string, propertyId: string) {
+  await requireAdminAuth();
   await adminDb.collection("property_reviews").doc(reviewId).delete();
   revalidatePath(`/admin/properties/${propertyId}/reviews`);
   await revalidatePropertyPublicPage(propertyId);
@@ -181,6 +187,7 @@ export async function createPropertyReviewPlatformStatManual(
     reviewCount: number;
   }
 ): Promise<{ success: boolean; statId?: string; error?: string }> {
+  await requireAdminAuth();
   if (!propertyId) return { success: false, error: "ID de propiedad requerido" };
   if (!isChannel(data.channel)) return { success: false, error: "Canal inválido" };
 
@@ -207,6 +214,7 @@ export async function uploadAndExtractPropertyReviewStats(
   propertyId: string,
   formData: FormData
 ): Promise<{ success: boolean; created: number; error?: string }> {
+  await requireAdminAuth();
   if (!propertyId) return { success: false, created: 0, error: "ID de propiedad requerido" };
 
   const entries = formData.getAll("statScreenshots");
@@ -278,6 +286,7 @@ export async function updatePropertyReviewPlatformStat(
     reviewCount: number;
   }
 ) {
+  await requireAdminAuth();
   if (!statId || !propertyId) return { success: false, error: "IDs requeridos" };
 
   await adminDb.collection("property_review_stats").doc(statId).update({
@@ -292,6 +301,7 @@ export async function updatePropertyReviewPlatformStat(
 }
 
 export async function publishPropertyReviewPlatformStat(statId: string, propertyId: string) {
+  await requireAdminAuth();
   const snap = await adminDb.collection("property_review_stats").doc(statId).get();
   if (!snap.exists) return { success: false, error: "No encontrado" };
 
@@ -305,6 +315,7 @@ export async function publishPropertyReviewPlatformStat(statId: string, property
 }
 
 export async function unpublishPropertyReviewPlatformStat(statId: string, propertyId: string) {
+  await requireAdminAuth();
   await adminDb.collection("property_review_stats").doc(statId).update({ status: "draft" });
   revalidatePath(`/admin/properties/${propertyId}/reviews`);
   await revalidatePropertyPublicPage(propertyId);
@@ -312,6 +323,7 @@ export async function unpublishPropertyReviewPlatformStat(statId: string, proper
 }
 
 export async function deletePropertyReviewPlatformStat(statId: string, propertyId: string) {
+  await requireAdminAuth();
   await adminDb.collection("property_review_stats").doc(statId).delete();
   revalidatePath(`/admin/properties/${propertyId}/reviews`);
   await revalidatePropertyPublicPage(propertyId);

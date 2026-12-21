@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase-admin";
@@ -12,6 +13,7 @@ import {
 export async function syncRevyoosReviewsAction(): Promise<
   { success: true; result: RevyoosSyncResult } | { success: false; error: string }
 > {
+  await requireAdminAuth();
   try {
     const result = await syncRevyoosReviews();
     revalidatePath("/admin/testimonials");
@@ -38,6 +40,7 @@ export async function setRevyoosReviewPublishedAction(
   reviewId: string,
   published: boolean
 ): Promise<ActionResult> {
+  await requireAdminAuth();
   try {
     await adminDb
       .collection("revyoos_reviews")
@@ -55,6 +58,7 @@ export async function setRevyoosReviewFeaturedAction(
   reviewId: string,
   featured: boolean
 ): Promise<ActionResult> {
+  await requireAdminAuth();
   try {
     await adminDb.collection("revyoos_reviews").doc(reviewId).update({ featuredOnHome: featured });
     revalidatePath("/");
@@ -70,6 +74,7 @@ export async function updateRevyoosReviewDisplayTextAction(
   reviewId: string,
   displayText: string
 ): Promise<ActionResult> {
+  await requireAdminAuth();
   try {
     const trimmed = displayText.trim();
     await adminDb
@@ -88,6 +93,7 @@ export async function updateRevyoosReviewDisplayTextAction(
 export async function autoSelectRealisticForPropertyAction(
   propertyId: string
 ): Promise<{ success: true; selectedCount: number; totalCount: number } | { success: false; error: string }> {
+  await requireAdminAuth();
   try {
     const result = await autoSelectRealisticForProperty(propertyId);
     const propSnap = await adminDb.collection("properties").doc(propertyId).get();
@@ -103,6 +109,7 @@ export async function autoSelectRealisticForPropertyAction(
 export async function autoSelectRealisticForHomeAction(): Promise<
   { success: true; selectedCount: number; totalCount: number } | { success: false; error: string }
 > {
+  await requireAdminAuth();
   try {
     const result = await autoSelectRealisticForHome();
     revalidatePath("/");

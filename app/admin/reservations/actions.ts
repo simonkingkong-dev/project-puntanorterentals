@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { adminDb } from "@/lib/firebase-admin";
@@ -16,6 +17,7 @@ import {
  * que cancelar, el huésped simplemente no completó el pago.
  */
 export async function cancelReservationAdmin(reservationId: string) {
+  await requireAdminAuth();
   if (!reservationId) return { success: false, error: "ID requerido" };
   try {
     const ref = adminDb.collection("reservations").doc(reservationId);
@@ -52,6 +54,7 @@ export async function cancelReservationAdmin(reservationId: string) {
 
 /** Confirma una reserva pendiente: bloquea las fechas primero, luego pone status confirmed, confirmedAt y modifyToken (para que el cliente vea Confirmada y pueda modificar). */
 export async function confirmReservationAdmin(reservationId: string) {
+  await requireAdminAuth();
   if (!reservationId) return { success: false, error: "ID requerido" };
   try {
     const ref = adminDb.collection("reservations").doc(reservationId);
@@ -101,6 +104,7 @@ export async function updateReservationAdmin(
   reservationId: string,
   formData: UpdateReservationFormData
 ) {
+  await requireAdminAuth();
   if (!reservationId) return { success: false, error: "ID requerido" };
   try {
     const ref = adminDb.collection("reservations").doc(reservationId);
@@ -160,6 +164,7 @@ export type CreateReservationAdminInput = Pick<
 export async function createReservationAdmin(
   input: CreateReservationAdminInput
 ) {
+  await requireAdminAuth();
   try {
     const status = input.status ?? "pending";
     const checkIn = new Date(input.checkIn);

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { adminDb } from "@/lib/firebase-admin";
 import { ContactInfo } from "@/lib/types";
@@ -13,6 +14,7 @@ const CONTACT_INFO_COLLECTION = "contactInfo";
 export async function updateContactInfoAdmin(
   contactData: Omit<ContactInfo, "id" | "updatedAt">
 ): Promise<{ success: boolean; error?: string }> {
+  await requireAdminAuth();
   try {
     const snapshot = await adminDb.collection(CONTACT_INFO_COLLECTION).limit(1).get();
 

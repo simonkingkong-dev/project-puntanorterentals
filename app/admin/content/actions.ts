@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { adminDb } from "@/lib/firebase-admin";
 import { getSiteContentAdmin } from "@/lib/firebase-admin-queries";
@@ -11,6 +12,7 @@ type ContentType = "text" | "textarea" | "image" | "url" | "imageGallery";
 
 /** Carga todo el contenido del sitio vía Admin SDK (evita Firestore desde el cliente). */
 export async function getSiteContentForAdmin() {
+  await requireAdminAuth();
   return getSiteContentAdmin();
 }
 
@@ -24,6 +26,7 @@ export async function updateSiteContentAdmin(
   value: string,
   type: ContentType = "text"
 ): Promise<{ success: boolean; error?: string }> {
+  await requireAdminAuth();
   try {
     let snapshot;
     try {

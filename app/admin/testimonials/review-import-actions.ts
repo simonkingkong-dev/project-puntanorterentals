@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { uploadAdminBuffer } from "@/lib/admin-storage-upload";
 import { getAdminPropertiesForList } from "@/lib/firebase-admin-queries";
 import {
@@ -16,6 +17,7 @@ export type TestimonialImportResult = Omit<ExtractedTestimonialFields, "avatarBo
 export async function extractTestimonialFromReviewScreenshot(
   formData: FormData
 ): Promise<{ success: boolean; data?: TestimonialImportResult; error?: string }> {
+  await requireAdminAuth();
   const file = formData.get("screenshot");
   if (!(file instanceof File) || file.size === 0) {
     return { success: false, error: "Sube o pega una captura de la reseña" };

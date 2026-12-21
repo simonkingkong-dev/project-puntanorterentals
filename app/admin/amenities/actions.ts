@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { adminDb } from "@/lib/firebase-admin";
@@ -7,6 +8,7 @@ import { GlobalAmenity } from "@/lib/types";
 
 // --- CREAR ---
 export async function handleCreateAmenity(formData: Omit<GlobalAmenity, 'id' | 'createdAt' | 'updatedAt'>) {
+  await requireAdminAuth();
   try {
     await adminDb.collection('globalAmenities').add({
       ...formData,
@@ -23,6 +25,7 @@ export async function handleCreateAmenity(formData: Omit<GlobalAmenity, 'id' | '
 export type UpdateAmenityFormData = Partial<Omit<GlobalAmenity, 'id' | 'createdAt' | 'updatedAt'>>;
 
 export async function handleUpdateAmenity(amenityId: string, formData: UpdateAmenityFormData) {
+  await requireAdminAuth();
   if (!amenityId) return { success: false, error: "ID requerido" };
 
   try {
@@ -36,6 +39,7 @@ export async function handleUpdateAmenity(amenityId: string, formData: UpdateAme
 
 // --- BORRAR ---
 export async function handleDeleteAmenity(amenityId: string) {
+  await requireAdminAuth();
   if (!amenityId) return { success: false, error: "ID requerido" };
 
   try {
