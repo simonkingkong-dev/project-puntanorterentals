@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { FieldValue } from "firebase-admin/firestore";
@@ -97,6 +98,7 @@ export async function saveBusinessReviewPlatformStat(data: {
   averageRating: number;
   reviewCount: number;
 }): Promise<{ success: boolean; error?: string }> {
+  await requireAdminAuth();
   if (!isReviewChannel(data.channel)) return { success: false, error: "Canal inválido" };
 
   const docRef = adminDb.collection("site_settings").doc(BUSINESS_REVIEW_PLATFORM_STATS_DOC);
@@ -126,6 +128,7 @@ export async function saveBusinessReviewPlatformStat(data: {
 }
 
 export async function publishBusinessReviewPlatformStat(channel: PropertyReviewChannel) {
+  await requireAdminAuth();
   if (!isReviewChannel(channel)) return { success: false, error: "Canal inválido" };
 
   const docRef = adminDb.collection("site_settings").doc(BUSINESS_REVIEW_PLATFORM_STATS_DOC);
@@ -150,6 +153,7 @@ export async function publishBusinessReviewPlatformStat(channel: PropertyReviewC
 }
 
 export async function unpublishBusinessReviewPlatformStat(channel: PropertyReviewChannel) {
+  await requireAdminAuth();
   if (!isReviewChannel(channel)) return { success: false, error: "Canal inválido" };
 
   const docRef = adminDb.collection("site_settings").doc(BUSINESS_REVIEW_PLATFORM_STATS_DOC);
@@ -177,6 +181,7 @@ export async function saveGlobalReviewAggregate(data: {
   averageRating: number;
   reviewCount: number;
 }): Promise<{ success: boolean; error?: string }> {
+  await requireAdminAuth();
   const docRef = adminDb.collection("site_settings").doc(BUSINESS_REVIEW_PLATFORM_STATS_DOC);
   const snap = await docRef.get();
   const currentStatus =
@@ -200,6 +205,7 @@ export async function saveGlobalReviewAggregate(data: {
 }
 
 export async function publishGlobalReviewAggregate() {
+  await requireAdminAuth();
   const docRef = adminDb.collection("site_settings").doc(BUSINESS_REVIEW_PLATFORM_STATS_DOC);
   const snap = await docRef.get();
   const current = snap.data()?.aggregateOverride as Record<string, unknown> | undefined;
@@ -222,6 +228,7 @@ export async function publishGlobalReviewAggregate() {
 }
 
 export async function unpublishGlobalReviewAggregate() {
+  await requireAdminAuth();
   const docRef = adminDb.collection("site_settings").doc(BUSINESS_REVIEW_PLATFORM_STATS_DOC);
   const snap = await docRef.get();
   const current = snap.data()?.aggregateOverride as Record<string, unknown> | undefined;
@@ -245,6 +252,7 @@ export async function unpublishGlobalReviewAggregate() {
 
 // --- CREAR ---
 export async function handleCreateTestimonial(formData: TestimonialWriteData) {
+  await requireAdminAuth();
   const propertyId = normalizePropertyId(formData.propertyId);
 
   try {
@@ -264,6 +272,7 @@ export async function handleUpdateTestimonial(
   testimonialId: string,
   formData: UpdateTestimonialFormData
 ) {
+  await requireAdminAuth();
   if (!testimonialId) return { success: false, error: "ID requerido" };
 
   const previousSnap = await adminDb.collection("testimonials").doc(testimonialId).get();
@@ -288,6 +297,7 @@ export async function handleUpdateTestimonial(
 
 // --- BORRAR ---
 export async function handleDeleteTestimonial(testimonialId: string) {
+  await requireAdminAuth();
   if (!testimonialId) return { success: false, error: "ID requerido" };
 
   try {

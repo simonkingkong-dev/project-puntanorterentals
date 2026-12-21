@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { adminDb } from "@/lib/firebase-admin";
 import {
@@ -448,6 +449,7 @@ export async function syncHostfullyProperties(): Promise<{
   updated: number;
   error?: string;
 }> {
+  await requireAdminAuth();
   try {
     const hostfullyProps = await listProperties();
     console.log("[syncHostfully] Propiedades recibidas de Hostfully:", hostfullyProps.length);

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { adminDb } from "@/lib/firebase-admin";
@@ -16,6 +17,7 @@ function applyMarkupToPricePerNight(price: number): number {
 }
 
 export async function handleCreateProperty(formData: Omit<Property, 'id' | 'createdAt' | 'updatedAt' | 'slug' | 'availability'>) {
+  await requireAdminAuth();
   try {
     // Generamos el slug automáticamente si no viene (seguridad extra)
     const slug = formData.title
@@ -59,6 +61,7 @@ function stripUndefined(payload: Record<string, unknown>): Record<string, unknow
 }
 
 export async function handleUpdateProperty(propertyId: string, formData: UpdatePropertyFormData) {
+  await requireAdminAuth();
   if (!propertyId) return { success: false, error: "ID requerido" };
 
   try {
@@ -100,6 +103,7 @@ export async function handleBulkUpdatePropertyAmenities(
   lang: "es" | "en",
   amenities: string[]
 ) {
+  await requireAdminAuth();
   const normalized = amenities.map((a) => a.trim()).filter(Boolean);
 
   try {
@@ -167,6 +171,7 @@ export async function handleBulkAppendPropertyAmenity(
   lang: "es" | "en",
   amenity: string
 ) {
+  await requireAdminAuth();
   const trimmed = amenity.trim();
   if (!trimmed) {
     return { success: false, error: "La amenidad no puede estar vacía." };
@@ -236,6 +241,7 @@ export async function handleUpdatePropertyAmenities(
   lang: "es" | "en",
   amenities: string[]
 ) {
+  await requireAdminAuth();
   if (!propertyId) return { success: false, error: "ID requerido" };
 
   const normalized = amenities.map((a) => a.trim()).filter(Boolean);
@@ -268,6 +274,7 @@ export async function handleUpdatePropertyAmenities(
 // --- BORRAR ---
 
 export async function handleDeleteProperty(propertyId: string) {
+  await requireAdminAuth();
   if (!propertyId) return { success: false, error: "ID requerido" };
 
   try {

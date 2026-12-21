@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdminAuth } from "@/lib/auth/admin/admin";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { adminDb } from "@/lib/firebase-admin";
@@ -14,6 +15,7 @@ function withSlug(data: Partial<Service>): Partial<Service> {
 }
 
 export async function handleCreateService(formData: Omit<Service, 'id' | 'createdAt' | 'updatedAt'>) {
+  await requireAdminAuth();
   try {
     await adminDb.collection('services').add({
       ...withSlug(formData),
@@ -32,6 +34,7 @@ export async function handleCreateService(formData: Omit<Service, 'id' | 'create
 export type UpdateServiceFormData = Partial<Omit<Service, 'id' | 'createdAt' | 'updatedAt'>>;
 
 export async function handleUpdateService(serviceId: string, formData: UpdateServiceFormData) {
+  await requireAdminAuth();
   if (!serviceId) return { success: false, error: "ID requerido" };
 
   try {
@@ -49,6 +52,7 @@ export async function handleUpdateService(serviceId: string, formData: UpdateSer
 
 // --- BORRAR ---
 export async function handleDeleteService(serviceId: string) {
+  await requireAdminAuth();
   if (!serviceId) return { success: false, error: "ID requerido" };
 
   try {

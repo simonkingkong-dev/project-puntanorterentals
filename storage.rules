@@ -2,10 +2,10 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    // PELIGRO: Esto permite leer y escribir a CUALQUIERA.
-    // Para el lanzamiento rápido está bien, pero debes asegurarlo luego.
+    // Nadie lee ni escribe desde el navegador. Las fotos se ven con su URL con token
+    // y las subidas pasan por el servidor (/api/admin/upload-image), que exige sesión.
     match /{allPaths=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }
